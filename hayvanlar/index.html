@@ -27,7 +27,7 @@ img{-webkit-user-drag:none;pointer-events:none}
 .izgara{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;max-width:980px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top)) 10px 0}
 .kart{position:relative;border-radius:18px;background:var(--kart);display:flex;flex-direction:column;align-items:center;min-width:0;padding:6px 4px 7px}
 .kart .yer{position:relative;display:block;width:100%;aspect-ratio:1}
-.kart img{display:block;width:100%;height:100%;object-fit:contain;transform-origin:50% 90%}
+.kart img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;transform-origin:50% 90%}
 /* tuval karttan büyük: zıplayan hayvan kesilmesin */
 .kart canvas{position:absolute;left:-20%;top:-20%;width:140%;height:140%;pointer-events:none}
 .kart .yer::before{content:"";position:absolute;inset:38%;border-radius:50%;background:var(--gok);opacity:.7;animation:bekle 1s ease-in-out infinite alternate}
