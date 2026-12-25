@@ -7,50 +7,57 @@ const yum = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t
 const zarf = (u, a = .2) => yum(0, a, u) * yum(0, a, 1 - u);
 
 /* ---- hareketler ----
-   k(ad): kemik {rx,ry,rz,tx,ty,s}; f: baktığı yön (+1 sağ, -1 sol, 0 bize); u: 0→1; z: yumuşak giriş çıkış */
+   k(ad): kemik {rx,ry,rz,tx,ty,s}; f: baktığı yön (+1 sağ, -1 sol, 0 bize); u: 0→1; z: yumuşak giriş çıkış.
+   Canlı durması için: baş hızlı döner, sonra bekler; boyun başı azıcık geriden izler; kuyruk ve kulak kısa, aralıklı oynar. */
+export const ara = (u, ...a) => { if (u <= a[0]) return a[1]; for (let i = 2; i < a.length; i += 2) if (u < a[i]) return a[i - 1] + (a[i + 1] - a[i - 1]) * yum(a[i - 2], a[i], u); return a[a.length - 1]; };
+const at = (u, t, w) => { const x = (u - t) / w; return x > 0 && x < 1 ? sin(PI * x) ** 2 : 0; };             // tek kısa atış
 const basY = (k, f, der) => { if (k.f !== undefined) f = k.f; if (f) k.rz += f * der * D; else k.rx -= der * D; };          // + yukarı
 const basD = (k, f, der) => { k.ry -= (f || 1) * der * D; };                                  // + bize doğru
-const bacak = (k, f, u, g) => [0, .5, .52, .02].forEach((d, i) => {                            // b1 b2 ön, b3 b4 arka
-  const s = dal(u + d), yon = f || 1;
-  k("b" + (i + 1)).rz += yon * s * g * D; k("b" + (i + 1) + "d").rz -= yon * max(0, dal(u + d + .22)) * g * (i < 2 ? 1.1 : -.7) * D;
-});
+const kulaklar = (k, u, z, ...t) => t.forEach((q, i) => { k("kulak" + (1 + i % 2)).rz += (i % 2 ? -1 : 1) * at(u, q, .09) * 15 * D * z; k("kulak" + (1 + i % 2)).ry += at(u, q, .12) * 22 * D * z; });
+const kuyrukla = (k, u, z, hiz, g) => { k("kuyruk").rz += dal(u * hiz) * g * .6 * D * z; k("kuyruk").ry += dal(u * hiz + .08) * g * 1.3 * D * z; k("kuyruk2").rz += dal(u * hiz - .17) * g * .9 * D * z; };
+// bir bacağın adımı: yerdeyken (.62) sabit hızla geri gider, havadayken dizini bükerek öne gelir
+export const adim = (p) => { p -= Math.floor(p); return p < .62 ? [1 - 2 * p / .62, 0] : [-1 + 2 * yum(.62, 1, p), sin(PI * (p - .62) / .38)]; };
+export const yurut = (k, f, faz, g, az = 1) => {                                            // b1 b2 ön, b3 b4 arka; çapraz sıra
+  const y = f || 1; [0, .5, .75, .25].forEach((d, i) => { const [a, h] = adim(faz + d), b = k("b" + (i + 1)), c = k("b" + (i + 1) + "d"); if (f) b.rz += y * a * g * D; else { b.rx -= a * g * .55 * D; b.ty += h * .02 * az; } c.rz -= y * h * g * (i < 2 ? 1.5 : 1.25) * D; if (c.sahte && f) b.ty += h * .012 * az; });
+  k("kok").ty += (.5 + .5 * dal(faz * 2 + .1)) * .006 * az; k("kok").rz += dal(faz * 2) * .35 * D * az; basY(k("boyun"), f, dal(faz * 2 + .15) * 1.8 * az); basY(k("bas"), f, -dal(faz * 2 + .1) * 1.2 * az); k("kuyruk").rz += dal(faz) * 3.5 * D * az; k("kuyruk2").rz += dal(faz - .15) * 4.5 * D * az;
+};
 export const H = {
-  yuru: (k, f, u, z) => { bacak(k, f, u * 3, 15 * z); k("kok").ty += abs(dal(u * 3)) * .012 * z; k("kok").rz += dal(u * 6) * .8 * D * z; basY(k("boyun"), f, dal(u * 6 + .2) * 3 * z); k("kuyruk").rz += dal(u * 3) * 9 * D * z; k("kok").ry += dal(u) * 13 * D * z; },
-  bak: (k, f, u, z) => { const s = sin(PI * 2 * u); basD(k("boyun"), f, 13 * s * z + 4 * z); basD(k("bas"), f, 21 * s * z + 5 * z); basY(k("bas"), f, 4 * z); k("kulak1").rz += dal(u * 4) * 7 * D * z; k("kulak2").rz -= dal(u * 4 + .2) * 7 * D * z; k("kok").ry += s * 8 * D * z; },
-  don: (k, f, u, z) => { const s = sin(PI * 2 * u); k("kok").ry += s * 34 * D; k("kok").ty += abs(dal(u * 2)) * .006; bacak(k, f, u * 3, 7 * z); basD(k("bas"), f, -8 * s); k("kuyruk").rz += dal(u * 2) * 6 * D * z; },
-  kuyruk: (k, f, u, z) => { k("kuyruk").rz += dal(u * 5) * 13 * D * z; k("kuyruk").ry += dal(u * 5 + .1) * 26 * D * z; k("kuyruk2").rz += dal(u * 5 - .16) * 17 * D * z; basY(k("boyun"), f, 4 * z); basY(k("bas"), f, dal(u * 2) * 4 * z); k("kok").ry += dal(u * 1) * 12 * D * z; },
-  eg: (k, f, u, z) => { const e = z * (.86 + .14 * dal(u * 4)); basY(k("boyun"), f, -13 * e); basY(k("bas"), f, -11 * e); k("kok").ry += 11 * D * z * dal(u * .5); k("kuyruk").rz += dal(u * 3) * 8 * D * z; },
-  kaldir: (k, f, u, z) => { basY(k("boyun"), f, 9 * z); basY(k("bas"), f, (12 + 2 * dal(u * 3)) * z); k("govde").s += .02 * z; k("kok").ry -= (f || 1) * 9 * D * z; k("kuyruk").rz += dal(u * 2) * 5 * D * z; },
-  silk: (k, f, u, z) => { const s = sin(u * 2 * PI * 9) * z; k("bas").rx += s * 9 * D; k("bas").rz += s * 6 * D; k("boyun").rx += s * 5 * D; k("kok").rx += sin(u * 2 * PI * 9 - .8) * 3 * D * z; k("kulak1").rz += s * 16 * D; k("kulak2").rz += s * 16 * D; k("kuyruk").rz -= s * 8 * D; k("govde").s += .025 * z; },
-  kivrt: (k, f, u, z) => { const s = dal(u * 3); ["b1", "b4"].forEach((b) => { k(b).rz += s * 11 * D * z; }); ["b2", "b3"].forEach((b) => { k(b).rz += s * 11 * D * z; }); k("bas").rz += dal(u * 3 + .1) * 7 * D * z; k("kuyruk").rz += dal(u * 3 - .1) * 16 * D * z; k("kok").rz -= s * 3 * D * z; },
-  yan: (k, f, u, z) => { const s = sin(PI * 2 * u); k("bas").rz += s * 13 * D; k("bas").ry += s * 9 * D; k("boyun").rz += s * 4 * D; k("kok").ry += s * 6 * D; k("kulak1").rz += dal(u * 5) * 5 * D * z; },
-  sek: (k, f, u, z) => { const v = (u * 2) % 1, h = v < .2 ? -.25 * sin(PI * v / .2) : max(0, sin(PI * (v - .2) / .7)); k("kok").ty += h * .085 * z; k("kok").sy += (h < 0 ? h * .16 : h * .03) * z; k("kok").ry += dal(u) * 14 * D * z; for (const b of ["b1", "b2"]) k(b).rz -= (f || 1) * max(0, h) * 13 * D * z; for (const b of ["b3", "b4"]) k(b).rz -= (f || 1) * max(0, h) * 11 * D * z; k("kuyruk").rz -= (f || 1) * h * 12 * D * z; k("kanat1").rz += h * 8 * D * z; },
-  essele: (k, f, u, z) => { const s = max(0, dal(u * 4)), y = f || 1; k("b1").rz += y * (9 + 15 * s) * D * z; k("b1d").rz -= y * (12 + 26 * s) * D * z; basY(k("boyun"), f, -7 * z); basY(k("bas"), f, -4 * z * s); k("kuyruk").rz += dal(u * 4) * 9 * D * z; k("kok").ry += y * -10 * D * z; },
-  kulak: (k, f, u, z) => { k("kulak1").rz += dal(u * 5) * 13 * D * z; k("kulak1").ry += dal(u * 2.5) * 34 * D * z; k("kulak2").rz -= dal(u * 5 + .12) * 13 * D * z; k("kulak2").ry -= dal(u * 2.5) * 34 * D * z; k("bas").rz += dal(u * 1) * 3 * D * z; k("kok").ry += dal(u) * 9 * D * z; k("kuyruk").rz += dal(u * 3) * 9 * D * z; },
-  hortum: (k, f, u, z) => { const s = .5 + .5 * dal(u * 2 - .25); k("hor1").rz += (dal(u * 1.5) * 9) * D * z; k("hor2").rz += dal(u * 1.5 - .1) * 16 * D * z; k("hor3").rz += dal(u * 1.5 - .2) * 24 * D * z; k("hor1").rx -= s * 16 * D * z; k("hor2").rx -= s * 24 * D * z; k("bas").rx -= 5 * D * z; k("kulak1").ry += dal(u * 3) * 22 * D * z; k("kulak2").ry -= dal(u * 3) * 22 * D * z; },
-  // kuşlar
-  gaga: (k, f, u, z) => { const s = max(0, dal(u * 3)) ** 1.5 * z; k("govde2").rz -= (f || 1) * 13 * D * s; basY(k("boyun"), f, -17 * s); basY(k("bas"), f, -13 * s); k("kuyruk").rz -= (f || 1) * 6 * D * s; },
-  kabar: (k, f, u, z) => { k("govde").s += (.05 + .015 * dal(u * 7)) * z; basY(k("bas"), f, 6 * z); k("kanat1").rz += (f || 1) * (-7 - 5 * dal(u * 7)) * D * z; k("kanat2").rz -= (f || 1) * (-7 - 5 * dal(u * 7)) * D * z; k("kuyruk").rz += dal(u * 7) * 5 * D * z; k("kok").ry += dal(u) * 12 * D * z; },
-  tik: (k, f, u, z) => { const b = [0, 14, -10, 22, 4, 0], i = min(4, Math.floor(u * 5)), t = yum(0, .28, u * 5 - i), a = b[i] + (b[i + 1] - b[i]) * t; basD(k("bas"), f, a * 1.3); k("bas").rz += a * .5 * D; k("boyun").rz += a * .2 * D; k("kuyruk").rz += (f || 1) * max(0, dal(u * 5)) * 7 * D * z; k("kok").ry += dal(u) * 9 * D * z; },
-  ucus: (k, f, u, z) => { const s = dal(u * 5), g = dal(u * 5 - .13); k("kanat1").rx += s * 36 * D * z; k("kanat1u").rx += g * 24 * D * z; k("kanat2").rx -= s * 36 * D * z; k("kanat2u").rx -= g * 24 * D * z; k("kok").ty -= s * .022 * z; k("kok").rz += dal(u) * 5 * D * z; },
-  suzul: (k, f, u, z) => { const s = sin(2 * PI * u); k("kok").rz += s * 11 * D; k("kok").rx += s * 13 * D; k("kok").ry += s * 20 * D; k("kanat1").rx += dal(u * 2) * 9 * D * z; k("kanat2").rx -= dal(u * 2) * 9 * D * z; },
-  vur: (k, f, u, z) => { const s = max(0, sin(u * 2 * PI * 8)) * z * (u % .5 < .36 ? 1 : 0); basY(k("bas"), f, 13 * z - 25 * s); basY(k("boyun"), f, 6 * z - 11 * s); k("kok").rz += (f || 1) * -1.2 * s * D; },
+  yuru: (k, f, u, z) => { yurut(k, f, u * 2.4, 11 * z, z); k("kok").tx += (f || 0) * .035 * ara(u, 0, 0, .5, 1, 1, 0); kulaklar(k, u, z, .3, .72); },
+  bak: (k, f, u, z) => { const a = ara(u, 0, 0, .13, 1, .42, 1, .57, -.75, .84, -.75, 1, 0), b = ara(u - .035, 0, 0, .16, 1, .42, 1, .6, -.75, .84, -.75, 1, 0); basD(k("bas"), f, 13 * a); basD(k("boyun"), f, 7 * b); basY(k("bas"), f, 3 * z); k("kok").ry += b * 2.5 * D; kulaklar(k, u, 1, .24, .7, .3); kuyrukla(k, u, z, 2, 4); },
+  don: (k, f, u, z) => { const a = ara(u, 0, 0, .24, 1, .72, 1, 1, 0), g = at(u, .02, .24) + at(u, .72, .26); k("kok").ry += a * -(f || 1) * 13 * D; basD(k("bas"), f, 6 * ara(u, 0, 0, .12, 1, .7, .4, 1, 0)); yurut(k, f, u * 4, 5 * g, g * .5); kulaklar(k, u, 1, .4, .62); kuyrukla(k, u, z, 2, 5); },
+  kuyruk: (k, f, u, z) => { const g = ara(u, 0, 0, .1, 1, .42, .75, .52, .15, .6, 1, .88, .8, 1, 0); kuyrukla(k, u, g, 4.5, 13); basD(k("bas"), f, 5 * ara(u, .1, 0, .24, 1, .7, 1, .9, 0)); basY(k("bas"), f, 2 * z); },
+  eg: (k, f, u, z) => { const a = ara(u, 0, 0, .26, 1, .74, 1, 1, 0), c = a * dal(u * 7) * (u > .3 && u < .72 ? 1 : 0); basY(k("boyun"), f, -12 * a - c * .8); basY(k("bas"), f, -9 * a + c * 1.6); kulaklar(k, u, 1, .45, .6); kuyrukla(k, u, z, 2, 6); },
+  kaldir: (k, f, u, z) => { const a = ara(u, 0, 0, .16, 1.12, .27, 1, .8, .95, 1, 0), b = ara(u - .04, 0, 0, .2, 1, .8, 1, 1, 0); basY(k("boyun"), f, 6.5 * b); basY(k("bas"), f, 9 * a); k("govde").s += .016 * b; kulaklar(k, u, 1, .1, .55); kuyrukla(k, u, z, 1.5, 4); },
+  silk: (k, f, u) => { const g = ara(u, .06, 0, .18, 1, .5, .8, .8, 0), s = sin(u * 2 * PI * 8.5) * g, r = sin(u * 2 * PI * 8.5 - .9) * ara(u, .14, 0, .28, 1, .6, .7, .88, 0); if (f) { k("bas").rx += s * 9 * D; k("boyun").rx += s * 6 * D; k("kok").rx += r * 2.5 * D; } else { k("bas").rz += s * 8 * D; k("boyun").rz += s * 4 * D; k("kok").rz += r * 1.3 * D; } k("kulak1").rz += r * 17 * D; k("kulak2").rz += r * 17 * D; k("kuyruk").rz -= r * 7 * D; k("govde").s += .012 * g; },
+  kivrt: (k, f, u, z) => { const s = dal(u * 2); for (const [b, y] of [["b1", 1], ["b4", 1], ["b2", -1], ["b3", -1]]) k(b).rz += y * s * 8 * D * z; k("bas").rz += dal(u * 2 + .12) * 4.5 * D * z; k("kuyruk").rz += dal(u * 2 - .14) * 9 * D * z; k("kuyruk2").rz += dal(u * 2 - .28) * 11 * D * z; k("kok").rz -= s * 1.4 * D * z; },
+  yan: (k, f, u, z) => { const a = ara(u, 0, 0, .15, 1, .46, 1, .62, -.7, .84, -.7, 1, 0); k("bas").rz += a * 9 * D; basD(k("bas"), f, a * 4); k("boyun").rz += a * 2 * D; kulaklar(k, u, 1, .22, .7); kuyrukla(k, u, z, 2, 4); },
+  sek: (k, f, u, z) => { const v = (u * 2) % 1, y = f || 1, c = v < .24 ? sin(PI * v / .24) : v > .8 ? .55 * sin(PI * (v - .8) / .2) : 0, h = v > .2 && v < .82 ? sin(PI * (v - .2) / .62) : 0; k("kok").ty += h * .055 * z; k("kok").sy -= c * .035 * z; k("kok").rz += y * (v < .5 ? 1 : -1) * h * 2.5 * D * z; for (const b of ["b1", "b2"]) k(b).rz += y * h * 10 * D * z; for (const b of ["b3", "b4"]) k(b).rz -= y * h * 12 * D * z; k("kuyruk").rz -= y * h * 6 * D * z; k("kulak1").rz -= y * h * 5 * D * z; k("kulak2").rz -= y * h * 5 * D * z; },
+  essele: (k, f, u, z) => { const y = f || 1, a = ara(u, 0, 0, .16, 1, .24, .2, .38, 1, .46, .2, .6, 1, .7, .1, 1, 0); k("b1").rz += y * 15 * a * D; k("b1d").rz -= y * 26 * a * D; basY(k("boyun"), f, -5 * z); basY(k("bas"), f, -3 * z); kulaklar(k, u, 1, .5, .8); kuyrukla(k, u, z, 2, 5); },
+  kulak: (k, f, u, z) => { kulaklar(k, u, 1.25, .08, .2, .34, .5, .52, .74); basD(k("bas"), f, 5 * ara(u, .4, 0, .54, 1, .8, 1, 1, 0)); basY(k("bas"), f, 2 * z); kuyrukla(k, u, z, 2, 5); },
+  hortum: (k, f, u, z) => { const a = ara(u, 0, 0, .3, 1, .7, 1, 1, 0), s = dal(u * 1.2); k("hor1").rz += s * 5 * D * z; k("hor2").rz += dal(u * 1.2 - .12) * 9 * D * z; k("hor3").rz += dal(u * 1.2 - .24) * 13 * D * z; if (f) { k("hor1").rz += f * a * 9 * D; k("hor2").rz += f * a * 18 * D; k("hor3").rz += f * a * 24 * D; } else { k("hor1").rx -= a * 12 * D; k("hor2").rx -= a * 18 * D; } k("kulak1").ry += dal(u * 1.6) * 15 * D * z; k("kulak2").ry -= dal(u * 1.6) * 15 * D * z; kuyrukla(k, u, z, 1.5, 5); },
+  // kuşlar: baş bir anda döner, sonra kıpırdamadan bakar
+  gaga: (k, f, u, z) => { const a = [.14, .38, .62].reduce((t, q) => t + ara(u, q - .08, 0, q, 1, q + .04, 1, q + .13, 0), 0); k("govde2").rz -= (f || 1) * 10 * D * a; basY(k("boyun"), f, -12 * a); basY(k("bas"), f, -10 * a); k("kuyruk").rz -= (f || 1) * 4 * D * a; basD(k("bas"), f, 8 * ara(u, .78, 0, .82, 1, .94, 1, 1, 0)); },
+  kabar: (k, f, u, z) => { const g = ara(u, 0, 0, .25, 1, .55, 1, .62, .5, 1, 0), t = sin(u * 2 * PI * 13) * ara(u, .4, 0, .48, 1, .6, 1, .7, 0); k("govde").s += .038 * g; k("kok").rx += t * 1.6 * D; k("kanat1").rz += t * 4 * D; k("kanat2").rz -= t * 4 * D; k("kuyruk").rz += t * 4 * D; basY(k("bas"), f, 4 * z); basD(k("bas"), f, 7 * ara(u, .72, 0, .76, 1, .92, 1, 1, 0)); },
+  tik: (k, f, u, z) => { const a = ara(u, 0, 0, .05, 14, .22, 14, .26, -9, .42, -9, .46, 18, .66, 18, .7, 4, .84, 4, .9, 0), e = ara(u, .22, 0, .26, 5, .42, 5, .46, -4, .66, -4, .72, 0); basD(k("bas"), f, a); basY(k("bas"), f, e); k("bas").rz += a * .22 * D; k("kuyruk").rz += (f || 1) * (at(u, .28, .1) + at(u, .5, .1)) * 5 * D * z; },
+  ucus: (k, f, u, z) => { const s = dal(u * 5), g = dal(u * 5 - .13); k("kanat1").rx += s * 30 * D * z; k("kanat1u").rx += g * 20 * D * z; k("kanat2").rx -= s * 30 * D * z; k("kanat2u").rx -= g * 20 * D * z; k("kok").ty -= s * .016 * z; k("kok").rz += dal(u) * 2.5 * D * z; },
+  suzul: (k, f, u, z) => { const s = sin(2 * PI * u); k("kok").rz += s * 6 * D; k("kok").rx += s * 7 * D; k("kok").ry += s * 8 * D; k("kanat1").rx += dal(u * 2) * 5 * D * z; k("kanat2").rx -= dal(u * 2) * 5 * D * z; },
+  vur: (k, f, u, z) => { const g = (u > .08 && u < .4) || (u > .56 && u < .86) ? 1 : 0, s = max(0, sin(u * 2 * PI * 9)) * g; basY(k("bas"), f, 9 * z * g - 19 * s); basY(k("boyun"), f, 4 * z * g - 8 * s); },
   // deniz
-  yuz: (k, f, u, z) => { const y = f || 1; k("kuyruk").rz += y * dal(u * 2.5) * 9 * D * z; k("kuyruk2").rz += y * dal(u * 2.5 - .16) * 14 * D * z; k("bas").rz -= y * dal(u * 2.5 + .2) * 4 * D * z; k("kok").ty += dal(u * 2.5 + .3) * .018 * z; k("kok").rz += y * dal(u * 2.5 + .1) * 3 * D * z; k("kanat1").rz += dal(u * 2.5) * 13 * D * z; k("kok").ry += dal(u) * 15 * D * z; },
-  sicra: (k, f, u, z) => { const y = f || 1, h = sin(PI * u); k("kok").ty += h * .09; k("kok").rz += y * cos(PI * u) * 13 * D * z; k("kuyruk").rz -= y * h * 10 * D; k("kuyruk2").rz += y * dal(u * 3) * 11 * D * z; k("kok").ry += dal(u) * 14 * D * z; },
-  yuvar: (k, f, u, z) => { const s = sin(2 * PI * u); k("kok").rx += s * 26 * D; k("kuyruk").rz += dal(u * 2) * 8 * D * z; k("kanat1").rz += dal(u * 3) * 15 * D * z; k("kok").rz += s * 5 * D; },
+  yuz: (k, f, u, z) => { const y = f || 1; k("kuyruk").rz += y * dal(u * 1.7) * 7 * D * z; k("kuyruk2").rz += y * dal(u * 1.7 - .17) * 11 * D * z; k("bas").rz -= y * dal(u * 1.7 + .2) * 2.5 * D * z; k("kok").ty += dal(u * 1.7 + .3) * .012 * z; k("kok").rz += y * dal(u * 1.7 + .1) * 1.8 * D * z; k("kanat1").rz += dal(u * 1.7) * 8 * D * z; k("kok").ry += dal(u) * 5 * D * z; },
+  sicra: (k, f, u, z) => { const y = f || 1, h = sin(PI * u); k("kok").ty += h * .07; k("kok").rz += y * cos(PI * u) * 11 * D * z; k("kuyruk").rz -= y * h * 7 * D; k("kuyruk2").rz += y * dal(u * 2) * 8 * D * z; },
+  yuvar: (k, f, u, z) => { const s = sin(2 * PI * u); k("kok").rx += s * 13 * D; k("kuyruk").rz += dal(u * 1.5) * 6 * D * z; k("kuyruk2").rz += dal(u * 1.5 - .16) * 8 * D * z; k("kanat1").rz += dal(u * 2) * 10 * D * z; k("kok").rz += s * 3 * D; },
   // sürüngen, kurbağa, böcek
-  gerdan: (k, f, u, z) => { const s = (.5 + .5 * dal(u * 4 - .25)) * z; k("gerdan").s += .2 * s; k("govde").s += .025 * s; basY(k("bas"), f, 4 * z); k("kok").ry += dal(u) * 9 * D * z; },
-  kivril: (k, f, u, z) => { for (let i = 1; i < 7; i++) k("om" + i).rz += dal(u * 2 - i * .17) * 9 * D * z; k("kok").ry += dal(u) * 9 * D * z; },
-  citir: (k, f, u, z) => { k("citir").rz += sin(u * 2 * PI * 26) * 11 * D * z; k("bas").rz += dal(u * 2) * 11 * D * z; k("om1").rz += dal(u * 2 - .1) * 6 * D * z; k("kok").rx -= 12 * D * z; },
-  vizz: (k, f, u, z, t) => { const s = sin(t * 88); k("kanat1").rz += s * 7 * D * z; k("kanat1").rx += s * 30 * D * z; k("kanat2").rz -= s * 7 * D * z; k("kanat2").rx -= s * 30 * D * z; k("kok").ty += (.045 + .012 * dal(u * 3)) * z; k("kok").tx += dal(u * 2) * .014 * z; k("kok").rz += dal(u * 2 + .2) * 4 * D * z; k("kok").ry += dal(u) * 20 * D * z; },
-  kipir: (k, f, u, z) => { for (let i = 1; i < 7; i++) k("b" + i).rz += dal(u * 6 + i * .37) * 6 * D * z; k("kulak1").rz += dal(u * 5) * 9 * D * z; k("kulak2").rz += dal(u * 5 + .4) * 9 * D * z; k("bas").rz += dal(u * 2) * 5 * D * z; k("kok").ry += dal(u) * 17 * D * z; },
-  ot: (k, f, u, z, t) => { const s = sin(t * 60) * z; k("kanat1").rz += s * 3.2 * D; k("kanat2").rz -= s * 3.2 * D; k("b3").rz += s * 2.4 * D; k("b4").rz -= s * 2.4 * D; k("kok").rz += s * .4 * D; k("kok").ry += dal(u) * 12 * D * z; k("kulak1").rz += dal(u * 3) * 8 * D * z; k("kulak2").rz += dal(u * 3 + .3) * 8 * D * z; },
+  gerdan: (k, f, u, z) => { const s = (.5 + .5 * dal(u * 5 - .25)) * z; k("gerdan").s += .17 * s; k("govde").s += .016 * s; basY(k("bas"), f, 3 * z); },
+  kivril: (k, f, u, z) => { for (let i = 1; i < 7; i++) k("om" + i).rz += dal(u * 1.4 - i * .15) * 6 * D * z; k("bas").rz += dal(u * 1.4 + .1) * 5 * D * z; },
+  citir: (k, f, u, z) => { k("citir").rz += sin(u * 2 * PI * 30) * 11 * D * z; k("bas").rz += ara(u, 0, 0, .2, 7, .55, 7, .75, -4, 1, 0) * D; k("om1").rz += dal(u - .1) * 4 * D * z; },
+  vizz: (k, f, u, z, t) => { const s = sin(t * 88); k("kanat1").rz += s * 6 * D * z; k("kanat1").rx += s * 28 * D * z; k("kanat2").rz -= s * 6 * D * z; k("kanat2").rx -= s * 28 * D * z; k("kok").ty += (.04 + .008 * dal(u * 2)) * z; k("kok").tx += dal(u * 1.3) * .012 * z; k("kok").rz += dal(u * 1.3 + .2) * 3 * D * z; k("kok").ry += dal(u) * 7 * D * z; },
+  kipir: (k, f, u, z) => { for (let i = 1; i < 7; i++) k("b" + i).rz += dal(u * 3 + i * .37) * 4 * D * ara(u, 0, 0, .1, 1, .4, 1, .46, 0, .6, 0, .66, 1, .9, 1, 1, 0); k("kulak1").rz += dal(u * 3.3) * 8 * D * z; k("kulak2").rz += dal(u * 3.3 + .4) * 8 * D * z; k("bas").rz += ara(u, 0, 0, .2, 4, .5, 4, .6, -3, .9, -3, 1, 0) * D; },
+  ot: (k, f, u, z, t) => { const s = sin(t * 60) * z; k("kanat1").rz += s * 2.6 * D; k("kanat2").rz -= s * 2.6 * D; k("b3").rz += s * 2 * D; k("b4").rz -= s * 2 * D; k("kulak1").rz += dal(u * 2) * 7 * D * z; k("kulak2").rz += dal(u * 2 + .3) * 7 * D * z; },
   // oturanlar
-  salla: (k, f, u, z) => { k("kol1").rz += (f || 1) * (5 + 9 * dal(u * 3)) * D * z; k("kol1d").rz += (f || 1) * (6 + 13 * dal(u * 3 - .1)) * D * z; k("kol2").rz -= (f || 1) * dal(u * 3) * 6 * D * z; k("bas").rz += dal(u * 1.5) * 7 * D * z; k("govde2").rz += dal(u * 1.5) * 3 * D * z; k("kok").ry += dal(u) * 11 * D * z; },
-  sallan: (k, f, u, z) => { const s = dal(u * 2); k("kok").rz += s * 4 * D * z; k("govde2").rz += s * 3 * D * z; k("bas").rz -= s * 9 * D * z; k("bas").ry += s * 13 * D * z; k("kok").ry += s * 13 * D * z; k("kanat1").rz += s * 6 * D * z; k("kanat2").rz += s * 6 * D * z; },
-  // dokunulmayan hayvan: arada bakınır
-  bos: (k, f, u, z) => { const s = sin(PI * 2 * u); k("kok").ry += s * 17 * D * z; basD(k("bas"), f, s * 12 * z); basY(k("bas"), f, dal(u * 2) * 2 * z); k("kulak1").rz += dal(u * 6) * 6 * D * z; k("kulak2").rz -= dal(u * 6 + .3) * 6 * D * z; k("kuyruk").rz += dal(u * 3) * 7 * D * z; k("kuyruk2").rz += dal(u * 3 - .15) * 8 * D * z; },
+  salla: (k, f, u, z) => { const y = f || 1, a = ara(u, 0, 0, .18, 1, .82, 1, 1, 0); k("kol1").rz += y * (6 + 5 * dal(u * 2.5)) * D * a; k("kol1d").rz += y * (5 + 9 * dal(u * 2.5 - .1)) * D * a; k("kol2").rz -= y * dal(u * 2.5) * 3 * D * a; k("bas").rz += ara(u, 0, 0, .2, 5, .55, 5, .75, -3, 1, 0) * D; k("govde2").rz += dal(u) * 1.6 * D * z; },
+  sallan: (k, f, u, z) => { const s = dal(u * 1.5); k("govde2").rz += s * 2.2 * D * z; k("kok").rz += s * 1.6 * D * z; k("bas").rz -= s * 4.5 * D * z; basD(k("bas"), f, ara(u, .1, 0, .22, 8, .6, 8, .8, 0)); },
+  // dokunulmayan hayvan: arada bir yana bakar
+  bos: (k, f, u, z) => { const a = ara(u, .06, 0, .16, 1, .55, 1, .68, 0); basD(k("bas"), f, a * 9); basD(k("boyun"), f, ara(u, .09, 0, .2, 1, .55, 1, .72, 0) * 4); basY(k("bas"), f, 2 * a); kulaklar(k, u, 1, .28, .5, .8); kuyrukla(k, u, z, 2, 5); },
 };
 
 /* ---- model ---- */
@@ -109,7 +116,7 @@ export function modelOku(V, id) {
   const m = { id, V, a, W, Y, n, nx, ny, nT, R, K, ag, cn, M, ek, f: a.y ?? 1, k: (x) => ad[x] || (ad[x] = { ...bos, sahte: 1 }), kok: { ...bos }, geo: geo([...ar, ...on], uv, 2 * n) };
   ad.kok = m.kok; m.k("bas").f = a.yb ?? a.y ?? 1;
   if (ag) { m.cene = geo(cIx, uv, 2 * n); const iu = new Float32Array(ek * 2); for (let i = 0; i < ek; i++) iu.set([(i >> 1) / M, i & 1], i * 2); m.ic = geo(iIx.map((i) => i - 2 * n), iu, ek); }
-  m.tampon = new Float32Array(nT * 3);
+  m.tampon = new Float32Array(nT * 3); m.dolu = mk; m.zo = 0;
   // yere değen yerler: alt kenardaki çıkıntılar; her birine yumuşak bir gölge düşer
   const dip = []; for (let c = 0; c < nx; c++) { let b = -1; for (let j = ny - 1; j >= 0; j--) if (mk[j * nx + c] && (o[j * nx + c] || 1) && t[j * nx + c] > 6) { b = j; break; } dip.push(b); }
   m.ayak = []; const es = ny - 1 - .34 * ny;
@@ -136,11 +143,11 @@ function normal(m, Q, N) { // ızgara komşularından yüzey yönü
     N[k] = (ay * bz - az * by) * s; N[k + 1] = (az * bx - ax * bz) * s; N[k + 2] = (ax * by - ay * bx) * s;
   }
 }
-export function durus(m, har, u, t, agiz) {
+export function durus(m, har, u, t, agiz, canli = !!har) {
   for (const b of [m.kok, ...m.K]) b.rx = b.ry = b.rz = b.tx = b.ty = b.s = b.sy = 0;
   const k = m.k, f = m.f;
-  k("govde").s += har ? .012 * dal(t * .55) : 0;               // soluk
-  if (har && H[har]) H[har](k, f, u, zarf(u), t);
+  k("govde").s += canli ? .009 * dal(t * .42) : 0;               // soluk
+  if (typeof har === "function") har(k, f, t); else if (har && H[har]) H[har](k, f, u, zarf(u), t);
   if (agiz) { basY(k("bas"), f, 5 * agiz); basY(k("boyun"), f, 2 * agiz); k("govde").s += .012 * agiz; k("gerdan").s += .17 * agiz; }
   const Q = m.tampon;
   Q.set(m.R); kemikUygula(Q, m.K);
@@ -163,38 +170,41 @@ export function durus(m, har, u, t, agiz) {
 }
 
 /* ---- çizici ---- */
-const KOSE = "varying vec2 v;varying vec3 n;void main(){v=uv;n=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}";
-const PARCA = `uniform sampler2D foto;uniform vec2 olc;uniform vec4 agz,agz2;uniform vec3 goz[2];uniform float kav,kip,sac,kirp,isik;varying vec2 v;varying vec3 n;
+const KOSE = "varying vec2 v;varying vec3 n;varying float uzak;void main(){v=uv;n=normalize(normalMatrix*normal);vec4 q=modelViewMatrix*vec4(position,1.);uzak=-q.z;gl_Position=projectionMatrix*q;}";
+// kamerada: telefon derinlik ölçüyorsa önünde eşya olan yerler çizilmez
+export const DERINLIK = `
+#ifdef ODA
+uniform sampler2D der;uniform mat4 derM;uniform vec3 derB;varying float uzak;
+float onde(){if(derB.z<=0.)return 1.;vec2 s=(derM*vec4(gl_FragCoord.x/derB.x,1.-gl_FragCoord.y/derB.y,0.,1.)).xy;vec2 h=texture2D(der,s).rg*255.;float d=(h.x+h.y*256.)*derB.z;return d<.15?1.:1.-smoothstep(.03,.12,uzak-d-.04);}
+#endif`;
+const PARCA = DERINLIK + `
+uniform sampler2D foto;uniform vec2 olc;uniform vec4 agz,agz2,gizle;uniform vec3 goz[2];uniform float kav,kip,sac,kirp,isik,ucu;varying vec2 v;varying vec3 n;
 void main(){
   vec2 p=vec2((v.x-.5)*olc.x,(1.-v.y)*olc.y);vec2 q=v;
+  if(ucu>0.&&v.x>gizle.x&&v.x<gizle.z&&v.y>gizle.y&&v.y<gizle.w)discard;
   if(kip>0.){vec2 d=p-agz.xy;float s=dot(d,agz.zw),sq=clamp(s/agz2.z,0.,1.),b=dot(d,vec2(agz.w,-agz.z)*agz2.w)+kav*4.*sq*(1.-sq);bool cene=b>0.&&s>0.&&s<agz2.x&&b<agz2.y;if(kip<1.5?cene:!cene)discard;}
   for(int i=0;i<2;i++){float r=goz[i].z;if(r>0.&&kirp>0.){vec2 e=(p-goz[i].xy)/r;float m=length(e*vec2(.8,1.));if(m<1.&&e.y>1.-2.*kirp)q=v-vec2(0.,(1.15*r+e.y*r*.55)/olc.y);}}
   vec4 c=texture2D(foto,q);float a=texture2D(foto,v).a;
+#ifdef ODA
+  float o1=onde();if(o1<.99)a*=o1;
+#endif
   if(sac<.5?a<.8:(a>=.8||a<.03))discard;
   vec3 m=normalize(n);if(!gl_FrontFacing)m=-m;
   float l=dot(m,normalize(vec3(-.42,.78,.62)));
   vec3 o=c.rgb*(1.+isik*(l-.52))+vec3(.03)*pow(max(0.,m.y),3.);
   gl_FragColor=vec4(clamp(o,0.,1.),sac<.5?1.:a);
 }`;
-export class Cizer {
-  constructor(tuval, boy, ek = {}) {
-    const r = this.r = new T.WebGLRenderer({ canvas: tuval, alpha: true, antialias: true, powerPreference: "low-power", ...ek });
-    r.setClearColor(0, 0); r.setPixelRatio(1); r.outputColorSpace = T.LinearSRGBColorSpace; r.toneMapping = T.NoToneMapping; r.sortObjects = false; this.boy(boy);
-    const s = this.s = new T.Scene(); this.kam = new T.PerspectiveCamera(18, 1, .1, 60);
-    const gm = () => new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { c: { value: new T.Color("#0c2736") }, a: { value: .4 } }, vertexShader: "varying vec2 v;void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}", fragmentShader: "uniform vec3 c;uniform float a;varying vec2 v;void main(){float d=length(v);gl_FragColor=vec4(c,a*pow(max(0.,1.-d),1.35));}" });
-    this.golge = Array.from({ length: 7 }, () => new T.Mesh(new T.PlaneGeometry(2, 2), gm()));
-    this.grup = new T.Group(); s.add(...this.golge, this.grup);
-    const uni = this.uni = { foto: { value: null }, olc: { value: new T.Vector2() }, agz: { value: new T.Vector4() }, agz2: { value: new T.Vector4() }, goz: { value: [new T.Vector3(), new T.Vector3()] }, kirp: { value: 0 }, kav: { value: 0 }, isik: { value: .42 } };
-    const mal = (kip, sac) => new T.ShaderMaterial({ uniforms: { ...uni, kip: { value: kip }, sac: { value: sac } }, vertexShader: KOSE, fragmentShader: PARCA, side: T.DoubleSide, transparent: !!sac, depthWrite: !sac });
+// bir hayvanın çizilen parçaları: gövde, tüy kenarı, ağız açıkken çene ve ağız içi
+export class Govde {
+  constructor(oda = null) {
+    const uni = this.uni = { foto: { value: null }, olc: { value: new T.Vector2() }, agz: { value: new T.Vector4() }, agz2: { value: new T.Vector4() }, gizle: { value: new T.Vector4() }, ucu: { value: 0 }, goz: { value: [new T.Vector3(), new T.Vector3()] }, kirp: { value: 0 }, kav: { value: 0 }, isik: { value: .42 }, ...oda };
+    const defines = oda ? { ODA: 1 } : {}, mal = (kip, sac) => new T.ShaderMaterial({ defines, uniforms: { ...uni, kip: { value: kip }, sac: { value: sac } }, vertexShader: KOSE, fragmentShader: PARCA, side: T.DoubleSide, transparent: !!sac, depthWrite: !sac });
     const bos = new T.BufferGeometry();
     this.ag = [mal(0, 0), mal(0, 1), mal(2, 0), mal(2, 1)].map((x) => { const q = new T.Mesh(bos, x); q.frustumCulled = false; return q; });
     this.ic = new T.Mesh(bos, new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { dil: { value: 1 }, son: { value: 1 } }, vertexShader: "varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}", fragmentShader: "uniform float dil,son;varying vec2 v;void main(){if(v.x>son)discard;vec3 k=mix(vec3(.16,.04,.04),vec3(.36,.11,.1),v.y);vec3 d=vec3(.66,.33,.33);float t=dil*smoothstep(.45,.75,v.y)*smoothstep(.02,.25,v.x)*(1.-smoothstep(.72,.95,v.x));gl_FragColor=vec4(mix(k,d,t),1.);}" })); this.ic.frustumCulled = false;
-    this.grup.add(this.ag[0], this.ic, this.ag[2], this.ag[1], this.ag[3]);
+    this.grup = new T.Group(); this.grup.add(this.ag[0], this.ic, this.ag[2], this.ag[1], this.ag[3]);
   }
-  boy(n) { this.n = n; this.r.setSize(n, n, false); }
-  // m: model, foto: three dokusu
-  ciz(m, foto, har = null, u = 0, t = 0, agiz = 0, kirp = 0) {
-    durus(m, har, u, t, agiz);
+  koy(m, foto, kirp = 0) {
     const { W, Y, a, ag, kok } = m, U = this.uni, X = (p) => (p / 100 - .5) * W, V = (p) => (1 - p / 100) * Y;
     U.foto.value = foto; U.olc.value.set(W, Y); U.kirp.value = kirp; U.isik.value = a.isik ?? .42;
     for (let i = 0; i < 2; i++) { const g = a.g && a.g[i]; g ? U.goz.value[i].set(X(g[0]), V(g[1]), g[2] / 100) : U.goz.value[i].set(0, 0, 0); }
@@ -205,6 +215,27 @@ export class Cizer {
     // gövdenin tümü: ayak hizasında, orta düzlem çevresinde döner
     const g = this.grup, py = a.don ?? 0; g.position.set(kok.tx, py * Y + kok.ty, 0); g.rotation.set(kok.rx, kok.ry, kok.rz); g.scale.set(1 + kok.s, (1 + kok.s) * (1 + kok.sy), 1 + kok.s);
     for (const c of g.children) c.position.y = -py * Y;
+  }
+}
+export const golgeMal = (oda = null) => new T.ShaderMaterial({ defines: oda ? { ODA: 1 } : {}, transparent: true, depthWrite: false, uniforms: { c: { value: new T.Color("#0c2736") }, a: { value: .4 }, ...oda }, vertexShader: "varying vec2 v;varying float uzak;void main(){v=uv*2.-1.;vec4 q=modelViewMatrix*vec4(position,1.);uzak=-q.z;gl_Position=projectionMatrix*q;}", fragmentShader: DERINLIK + `
+uniform vec3 c;uniform float a;varying vec2 v;void main(){float d=length(v),o=1.;
+#ifdef ODA
+o=onde();
+#endif
+gl_FragColor=vec4(c,o*a*pow(max(0.,1.-d),1.35));}` });
+export class Cizer {
+  constructor(tuval, boy, ek = {}) {
+    const r = this.r = new T.WebGLRenderer({ canvas: tuval, alpha: true, antialias: true, powerPreference: "low-power", ...ek });
+    r.setClearColor(0, 0); r.setPixelRatio(1); r.outputColorSpace = T.LinearSRGBColorSpace; r.toneMapping = T.NoToneMapping; r.sortObjects = false; this.boy(boy);
+    const s = this.s = new T.Scene(); this.kam = new T.PerspectiveCamera(18, 1, .1, 60);
+    this.golge = Array.from({ length: 7 }, () => new T.Mesh(new T.PlaneGeometry(2, 2), golgeMal()));
+    this.g = new Govde(); s.add(...this.golge, this.g.grup);
+  }
+  boy(n) { this.n = n; this.r.setSize(n, n, false); }
+  // m: model, foto: three dokusu
+  ciz(m, foto, har = null, u = 0, t = 0, agiz = 0, kirp = 0) {
+    durus(m, har, u, t, agiz); this.g.koy(m, foto, kirp);
+    const { W, Y, a, kok } = m;
     const kam = this.kam, d = .7 / Math.tan(9 * D); kam.position.set(0, Y / 2 + d * .1, d * .995); kam.lookAt(0, Y / 2, 0);
     const q = 1 - min(.6, max(0, kok.ty) * 5), c = cos(kok.ry), si = sin(kok.ry), F = m.ayak, gz = a.golge ?? 1;
     this.golge.forEach((G, i) => {
