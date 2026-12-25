@@ -178,10 +178,10 @@ uniform sampler2D der;uniform mat4 derM;uniform vec3 derB;varying float uzak;
 float onde(){if(derB.z<=0.)return 1.;vec2 s=(derM*vec4(gl_FragCoord.x/derB.x,1.-gl_FragCoord.y/derB.y,0.,1.)).xy;vec2 h=texture2D(der,s).rg*255.;float d=(h.x+h.y*256.)*derB.z;return d<.15?1.:1.-smoothstep(.03,.12,uzak-d-.04);}
 #endif`;
 const PARCA = DERINLIK + `
-uniform sampler2D foto;uniform vec2 olc;uniform vec4 agz,agz2,gizle;uniform vec3 goz[2];uniform float kav,kip,sac,kirp,isik,ucu;varying vec2 v;varying vec3 n;
+uniform sampler2D foto;uniform vec2 olc;uniform vec4 agz,agz2,gizle;uniform vec3 goz[2];uniform float kav,kip,sac,kirp,isik,ucu,egim;varying vec2 v;varying vec3 n;
 void main(){
   vec2 p=vec2((v.x-.5)*olc.x,(1.-v.y)*olc.y);vec2 q=v;
-  if(ucu>0.&&v.x>gizle.x&&v.x<gizle.z&&v.y>gizle.y&&v.y<gizle.w)discard;
+  if(ucu>0.&&v.x>gizle.x&&v.x<gizle.z&&v.y>gizle.y+egim*(v.x-gizle.x)&&v.y<gizle.w)discard;
   if(kip>0.){vec2 d=p-agz.xy;float s=dot(d,agz.zw),sq=clamp(s/agz2.z,0.,1.),b=dot(d,vec2(agz.w,-agz.z)*agz2.w)+kav*4.*sq*(1.-sq);bool cene=b>0.&&s>0.&&s<agz2.x&&b<agz2.y;if(kip<1.5?cene:!cene)discard;}
   for(int i=0;i<2;i++){float r=goz[i].z;if(r>0.&&kirp>0.){vec2 e=(p-goz[i].xy)/r;float m=length(e*vec2(.8,1.));if(m<1.&&e.y>1.-2.*kirp)q=v-vec2(0.,(1.15*r+e.y*r*.55)/olc.y);}}
   vec4 c=texture2D(foto,q);float a=texture2D(foto,v).a;
@@ -197,7 +197,7 @@ void main(){
 // bir hayvanın çizilen parçaları: gövde, tüy kenarı, ağız açıkken çene ve ağız içi
 export class Govde {
   constructor(oda = null) {
-    const uni = this.uni = { foto: { value: null }, olc: { value: new T.Vector2() }, agz: { value: new T.Vector4() }, agz2: { value: new T.Vector4() }, gizle: { value: new T.Vector4() }, ucu: { value: 0 }, goz: { value: [new T.Vector3(), new T.Vector3()] }, kirp: { value: 0 }, kav: { value: 0 }, isik: { value: .42 }, ...oda };
+    const uni = this.uni = { foto: { value: null }, olc: { value: new T.Vector2() }, agz: { value: new T.Vector4() }, agz2: { value: new T.Vector4() }, gizle: { value: new T.Vector4() }, egim: { value: 0 }, ucu: { value: 0 }, goz: { value: [new T.Vector3(), new T.Vector3()] }, kirp: { value: 0 }, kav: { value: 0 }, isik: { value: .42 }, ...oda };
     const defines = oda ? { ODA: 1 } : {}, mal = (kip, sac) => new T.ShaderMaterial({ defines, uniforms: { ...uni, kip: { value: kip }, sac: { value: sac } }, vertexShader: KOSE, fragmentShader: PARCA, side: T.DoubleSide, transparent: !!sac, depthWrite: !sac });
     const bos = new T.BufferGeometry();
     this.ag = [mal(0, 0), mal(0, 1), mal(2, 0), mal(2, 1)].map((x) => { const q = new T.Mesh(bos, x); q.frustumCulled = false; return q; });
