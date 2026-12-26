@@ -15,7 +15,7 @@ const SAKIN = { kopek: "kuyruk kokla yan bak", inek: "otla kuyruk bak basSalla",
 const SEVINC = { kopek: ["kuyruk", "zipla"], inek: ["basSalla", "kuyruk"], at: ["esele", "basSalla"], koyun: ["zipla", "kulak"], deve: ["basSalla", "yan"], penguen: ["kanatCirp", "silk"] };
 
 /* gerçek nesnelerin arkasında kalan yeri siler (telefon derinlik ölçebiliyorsa) */
-function odaya(m, oda) {
+export function odaya(m, oda) {
   m.defines = { ...m.defines, ODA: 1 }; m.onBeforeCompile = (s) => { Object.assign(s.uniforms, oda);
     s.vertexShader = s.vertexShader.replace("void main() {", "varying float uzak;\nvoid main() {").replace("#include <project_vertex>", "#include <project_vertex>\nuzak=-mvPosition.z;");
     s.fragmentShader = s.fragmentShader.replace("void main() {", DERINLIK + "\nvoid main() {").replace(/}\s*$/, "float od=onde();if(od<.02)discard;" + (m.transparent ? "gl_FragColor.a*=od;" : "gl_FragColor*=od;") + "}"); }; m.customProgramCacheKey = () => "oda" + m.transparent; m.needsUpdate = true; return m;
@@ -27,8 +27,8 @@ class Isik {
     const yer = this.yer = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-PI / 2), odaya(new T.ShadowMaterial({ opacity: .34, color: "#1a1410" }), oda)); yer.receiveShadow = true; yer.renderOrder = -2;
     this.leke = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, defines: { ODA: 1 }, uniforms: { ...oda, a: { value: .4 } }, vertexShader: "varying vec2 v;varying float uzak;void main(){v=uv*2.-1.;vec4 q=modelViewMatrix*vec4(position,1.);uzak=-q.z;gl_Position=projectionMatrix*q;}", fragmentShader: DERINLIK + "\nuniform float a;varying vec2 v;void main(){float r=length(v);if(r>1.)discard;gl_FragColor=vec4(.08,.06,.05,a*pow(1.-r,1.6)*onde());}" })); this.leke.renderOrder = -1; s.add(yer, this.leke); yer.visible = this.leke.visible = false;
   }
-  izle(c) { const b = max(c.en, c.S) * 1.15 + (c.ucus ? c.yuk : 0), p = c.pos, G = this.g; this.yer.visible = this.leke.visible = c.gor > 0; this.yer.position.set(p.x, c.yer.y + .002, p.z); this.yer.scale.setScalar(b * 3.4); this.yer.material.opacity = .34 * c.gor * (c.ucus ? .7 : 1);
-    G.position.set(p.x + b * .7, c.yer.y + b * 2.6, p.z + b * .5); G.target.position.set(p.x, c.yer.y, p.z); const k = G.shadow.camera; if (abs((this.b || 0) - b) > .04) { this.b = b; k.left = k.bottom = -b * 1.3; k.right = k.top = b * 1.3; k.near = .05; k.far = b * 5; k.updateProjectionMatrix(); }
+  izle(c) { const b = max(c.golgeR || 0, max(c.en, c.S) * 1.15 + (c.ucus ? c.yuk : 0)), p = c.pos, G = this.g; this.yer.visible = this.leke.visible = c.gor > 0; this.yer.position.set(p.x, c.yer.y + .002, p.z); this.yer.scale.setScalar(b * 3.4); this.yer.material.opacity = .34 * c.gor * (c.ucus ? .7 : 1);
+    const g = c.ev || p; G.position.set(g.x + b * .7, c.yer.y + b * 2.6, g.z + b * .5); G.target.position.set(g.x, c.yer.y, g.z); const k = G.shadow.camera; if (abs((this.b || 0) - b) > .04) { this.b = b; k.left = k.bottom = -b * 1.3; k.right = k.top = b * 1.3; k.near = .05; k.far = b * 5; k.updateProjectionMatrix(); }
     this.leke.position.set(p.x, c.yer.y + .004, p.z); this.leke.rotation.y = c.yon; const y = c.ucus ? c.yuk : 0; this.leke.scale.set(c.gen * 1.9 * (1 + y * .3), 1, c.en * 1.15 * (1 + y * .3)); this.leke.material.uniforms.a.value = .42 * c.gor / (1 + y * 3); }
 }
 
@@ -152,24 +152,36 @@ export class Kamera {
     const r = this.cizici(), o = await navigator.xr.requestSession("immersive-ar", { requiredFeatures: ["hit-test"], optionalFeatures: ["dom-overlay", "depth-sensing"], domOverlay: { root: this.kap }, depthSensing: { usagePreference: ["cpu-optimized"], dataFormatPreference: ["luminance-alpha"], depthTypeRequest: ["smooth"] } });
     this.xr = o; r.xr.setReferenceSpaceType("local"); await r.xr.setSession(o); this.uzay = r.xr.getReferenceSpace(); this.bakUzay = await o.requestReferenceSpace("viewer");
     this.bakis = await o.requestHitTestSource({ space: this.bakUzay }); this.derVar = !!(o.enabledFeatures ? o.enabledFeatures.includes("depth-sensing") : o.depthUsage);
-    o.addEventListener("select", (e) => { const p = e.frame.getPose(e.inputSource.targetRaySpace, this.uzay); if (p) this.dokunus(new T.Vector3().copy(p.transform.position), new T.Vector3(0, 0, -1).applyQuaternion(new T.Quaternion().copy(p.transform.orientation))); });
-    o.addEventListener("end", () => { this.xr = null; this.kapat(); }); this.kap.classList.add("xr"); this.soz("ara"); r.setAnimationLoop(this.kare); return "xr";
+    const isin = (e) => { const p = e.frame.getPose(e.inputSource.targetRaySpace, this.uzay); return p && [new T.Vector3().copy(p.transform.position), new T.Vector3(0, 0, -1).applyQuaternion(new T.Quaternion().copy(p.transform.orientation))]; };
+    o.addEventListener("selectstart", (e) => { const q = isin(e); if (q) { this.basildi(...q); this.kaynak = e.inputSource; this.sonIsin = q; } });
+    o.addEventListener("selectend", (e) => { const q = isin(e) || this.sonIsin; this.kaynak = null; if (q) this.birakildi(...q); });
+    o.addEventListener("end", () => { if (this.xr === o) { this.xr = null; this.kapat(); } }); this.kap.classList.add("xr"); this.soz("ara"); r.setAnimationLoop(this.kare); return "xr";
   }
+  // kamerasız: odanın saklanan resminin önünde, uzaktan bakım için
+  acResim() { this.acik = true; this.son = 0; this.bekleyen = null; this.dur = 0; this.resimde = true; this.duzKur(); this.kap.classList.add("resimli"); return "resim"; }
   async acVideo() {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("kamera yok"), { name: "NotFoundError" });
     const izin = typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission ? DeviceOrientationEvent.requestPermission().catch(() => "denied") : null;
     this.akis = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); if (izin) await izin;
     if (!this.acik) { this.akis.getTracks().forEach((t) => t.stop()); return "kapandi"; }
     this.video.srcObject = this.akis; await this.video.play().catch(() => {});
-    this.yonum = null; this.yonDinle = (e) => { if (e.beta == null) return; this.yonum = [e.alpha || 0, e.beta, e.gamma || 0, (screen.orientation?.angle ?? window.orientation ?? 0)]; }; addEventListener("deviceorientation", this.yonDinle);
+    this.resimde = false; this.duzKur(); return "video";
+  }
+  duzKur() {
+    this.yonum = null; this.yonDinle = (e) => { if (e.beta == null) return; this.yonum = [e.alpha || 0, e.beta, e.gamma || 0, (screen.orientation?.angle ?? window.orientation ?? 0)]; }; if (!this.resimde) addEventListener("deviceorientation", this.yonDinle);
     const r = this.cizici(); this.boyla = () => { const w = innerWidth, h = innerHeight; r.setPixelRatio(min(devicePixelRatio || 1, 2)); r.setSize(w, h, false); this.kam.aspect = w / h; this.kam.fov = w < h ? 64 : 42; this.kam.updateProjectionMatrix(); }; this.boyla(); addEventListener("resize", this.boyla);
-    this.basla = (e) => { const x = (e.clientX / innerWidth) * 2 - 1, y = 1 - (e.clientY / innerHeight) * 2, d = new T.Vector3(x, y, .5).unproject(this.kam).sub(this.kam.position).normalize(); this.dokunus(this.kam.position.clone(), d); }; this.tuval.addEventListener("click", this.basla);
-    this.kam.position.set(0, 1.35, 0); this.kap.classList.add("duz"); r.setAnimationLoop(this.kare); return "video";
+    const isin = (e) => { const x = (e.clientX / innerWidth) * 2 - 1, y = 1 - (e.clientY / innerHeight) * 2; return [this.kam.position.clone(), new T.Vector3(x, y, .5).unproject(this.kam).sub(this.kam.position).normalize()]; };
+    this.olaylar = { pointerdown: (e) => { this.parmak = e.pointerId; try { this.tuval.setPointerCapture(e.pointerId); } catch {} this.basildi(...isin(e)); }, pointermove: (e) => { if (this.parmak === e.pointerId) this.suruklendi(...isin(e)); }, pointerup: (e) => { if (this.parmak === e.pointerId) { this.parmak = null; this.birakildi(...isin(e)); } }, pointercancel: () => { this.parmak = this.tutulan = null; } }; for (const a in this.olaylar) this.tuval.addEventListener(a, this.olaylar[a]);
+    this.kam.position.set(0, 1.35, 0); this.kap.classList.add("duz"); r.setAnimationLoop(this.kare);
   }
-  getir(h, h3) { // hayvan hazır: bakılan yer bulununca oraya konur
-    this.canli?.at(); this.canli = null; const ev = { cal: (c) => this.sesCal(c.h), agiz: (c) => this.sesAgiz(c.h), goz: () => this.goz_, yokla: (c, L, r) => this.yokla(c, L, r), kisit: (c, x, z) => { const pay = c.en * .5 + .2; for (const { p, n } of this.duvar || []) { const u = (x - p.x) * n.x + (z - p.z) * n.z, v = (c.pos.x - p.x) * n.x + (c.pos.z - p.z) * n.z; if (u < pay && v > -.6 && hypot(c.pos.x - p.x, c.pos.z - p.z) < 3.4) { x += n.x * (pay - u); z += n.z * (pay - u); } } return [x, z]; }, tara: (c) => { if (this.xr) for (let i = 0; i < 8; i++) this.isin(new T.Vector3(c.yer.x, c.yer.y + .8, c.yer.z), new T.Vector3(sin(i * TAU / 8), 0, cos(i * TAU / 8))); } }; this.bekleyen = new Canli(h, h3, this.oda, ev); this.dur = 0; if (this.xr) this.soz("ara");
+  /* -- parmak: hayvana dokunma, topa vurma, eşya taşıma -- */
+  basildi(o, d) { const c = this.canli; this.tutulan = null; if (!c?.tut) return; const t = c.tut(o, d); if (t && (t.ad === "top" || !c.degdi(o, d))) { const p = c.yereGel(o, d); this.tutulan = { ad: t.ad, p0: p, fark: p && t.e.p.clone().sub(p), tas: false }; } }
+  suruklendi(o, d) { const t = this.tutulan, c = this.canli; if (!t || !t.p0 || !c) return; const p = c.yereGel(o, d); if (!p) return; if (!t.tas && p.distanceTo(t.p0) > .09) t.tas = true; if (t.tas) c.tasi(t.ad, p.add(t.fark)); }
+  birakildi(o, d) { const t = this.tutulan, c = this.canli; this.tutulan = null; if (!c) return; if (t?.tas) { c.olay("tasindi"); return; } if (t?.ad === "top") c.topVur(d); else if (t) c.esyaDokun(t.ad); else this.dokunus(o, d); }
+  getir(h, h3, yap) { // hayvan hazır: bakılan yer bulununca oraya konur
+    this.canli?.at(); this.canli = null; const ev = { cal: (c) => this.sesCal(c.h), agiz: (c) => this.sesAgiz(c.h), goz: () => this.goz_, yokla: (c, L, r) => this.yokla(c, L, r), kisit: (c, x, z) => { const pay = c.en * .5 + .2; for (const { p, n } of this.duvar || []) { const u = (x - p.x) * n.x + (z - p.z) * n.z, v = (c.pos.x - p.x) * n.x + (c.pos.z - p.z) * n.z; if (u < pay && v > -.6 && hypot(c.pos.x - p.x, c.pos.z - p.z) < 3.4) { x += n.x * (pay - u); z += n.z * (pay - u); } } return [x, z]; }, tara: (c) => { if (this.xr) for (let i = 0; i < 8; i++) this.isin(new T.Vector3(c.yer.x, c.yer.y + .8, c.yer.z), new T.Vector3(sin(i * TAU / 8), 0, cos(i * TAU / 8))); } }; ev.kisit2 = (x, z, r) => { for (const { p, n } of this.duvar || []) { const u = (x - p.x) * n.x + (z - p.z) * n.z; if (u < r && u > -.7 && hypot(x - p.x, z - p.z) < 2.6) { x += n.x * (r - u); z += n.z * (r - u); } } return [x, z]; }; this.bekleyen = yap ? yap(h, h3, this.oda, ev) : new Canli(h, h3, this.oda, ev); this.dur = 0; if (this.xr) this.soz("ara");
   }
-  koy(c, p) { c.pos.copy(p); c.yon = atan2(this.goz_.x - p.x, this.goz_.z - p.z); this.s.add(c.kok); this.canli = c; this.bekleyen = null; c.basla(c.gel()); this.soz("var"); }
+  koy(c, p) { c.pos.copy(p); c.yon = atan2(this.goz_.x - p.x, this.goz_.z - p.z); this.s.add(c.kok); if (c.esyaKok) this.s.add(c.esyaKok); c.konum?.(p, c.yon); this.canli = c; this.bekleyen = null; c.basla(c.gel()); this.soz("var"); }
   dokunus(o, d) {
     const c = this.canli; if (!c || !this.acik) return; if (c.degdi(o, d)) { c.dokun(); return; }
     if (d.y > -.05) return; const t = (c.yer.y - o.y) / d.y; if (t < .2 || t > 6) return; const p = o.clone().addScaledVector(d, t); c.gitYeni(p);
@@ -195,6 +207,8 @@ export class Kamera {
       this.isinlar = this.isinlar.filter((i) => { let R; try { R = cer.getHitTestResults(i.k); } catch { i.q.bitti = true; return false; } const e = R[0]?.getPose(this.uzay); if (e) { i.q.uzak = v.copy(e.transform.position).distanceTo(i.o); this.duvarEkle(e.transform); } if (e || ++i.n > 3) { i.q.bitti = true; i.k.cancel(); return false; } return true; });
       if (this.bekleyen && p) this.ara(cer, dt);
     } else if (!this.xr) { this.yonle(dt); if (this.bekleyen) { this.dur += dt; if (this.dur > .7) this.koy(this.bekleyen, this.duzYer()); } }
+    if (this.kaynak && this.xr && cer && this.tutulan) { const p = cer.getPose(this.kaynak.targetRaySpace, this.uzay); if (p) { this.sonIsin = [new T.Vector3().copy(p.transform.position), new T.Vector3(0, 0, -1).applyQuaternion(new T.Quaternion().copy(p.transform.orientation))]; this.suruklendi(...this.sonIsin); } }
+    if (this.canli?.ev && this.xr) { const e = this.canli.ev, u = hypot(this.goz_.x - e.x, this.goz_.z - e.z); this.uzakta = u > 4.6 ? (this.uzakta || 0) + dt : 0; if (this.uzakta > 2.5 && this.uzakta - dt <= 2.5) this.soz("uzak"); }
     if (this.canli) { this.canli.guncelle(dt); this.duvardan(this.canli, dt); this.canli.yurut(dt); this.isik.izle(this.canli); } this.r.render(this.s, this.kam);
   }
   // görülen dik yüzeyler akılda kalır; gezen ya da uçan hayvan onlardan uzaklaşır
@@ -223,9 +237,9 @@ export class Kamera {
     const q = this.kam.quaternion, y = this.yonum; if (y) { const e = new T.Euler(y[1] * D, y[0] * D, -y[2] * D, "YXZ"), h = new T.Quaternion().setFromEuler(e).multiply(new T.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), -y[3] * D)); q.slerp(h, min(1, dt * 14)); } else q.setFromEuler(new T.Euler(-24 * D, 0, 0));
     this.kam.updateMatrixWorld(); this.goz_.copy(this.kam.position);
   }
-  duzYer() { const d = new T.Vector3(0, 0, -1).applyQuaternion(this.kam.quaternion), y = this.kam.position.y; let r = d.y < -.12 ? y * hypot(d.x, d.z) / -d.y : 2.3; r = max(.9 + this.bekleyen.S * .5, min(3.2, r)); const a = atan2(d.x, d.z); return new T.Vector3(sin(a) * r, 0, cos(a) * r); }
+  duzYer() { const d = new T.Vector3(0, 0, -1).applyQuaternion(this.kam.quaternion), y = this.kam.position.y; const c = this.bekleyen; let r = d.y < -.12 ? y * hypot(d.x, d.z) / -d.y : 2.3; r = max(.9 + c.S * .5, min(3.2, r)); if (c.asil) r = max(r, 1.5 + c.en * .9); const a = atan2(d.x, d.z); return new T.Vector3(sin(a) * r, 0, cos(a) * r); }
   kapat() {
     if (!this.acik) return; this.acik = false; this.r?.setAnimationLoop(null); const o = this.xr; this.xr = null; o?.end().catch(() => {}); this.akis?.getTracks().forEach((t) => t.stop()); this.akis = null; if (this.video) this.video.srcObject = null;
-    removeEventListener("deviceorientation", this.yonDinle); removeEventListener("resize", this.boyla); this.tuval.removeEventListener("click", this.basla); this.kap.classList.remove("xr", "duz"); this.canli?.at(); this.canli = this.bekleyen = null; this.isinlar = []; this.duvar = []; this.oda.derB.value.z = 0; this.bitti?.();
+    removeEventListener("deviceorientation", this.yonDinle); removeEventListener("resize", this.boyla); for (const a in this.olaylar) this.tuval.removeEventListener(a, this.olaylar[a]); this.olaylar = {}; this.tutulan = this.kaynak = this.parmak = null; this.resimde = false; this.kap.classList.remove("xr", "duz", "resimli"); this.canli?.at(); this.canli = this.bekleyen = null; this.isinlar = []; this.duvar = []; this.oda.derB.value.z = 0; this.bitti?.();
   }
 }
