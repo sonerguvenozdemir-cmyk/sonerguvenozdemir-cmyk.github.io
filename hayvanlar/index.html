@@ -291,7 +291,9 @@ izgara.append(...HAYVANLAR.map((h, i) => {
   b.addEventListener("click", () => { if (h.kaydi && performance.now() - h.kaydi < 350) return; secim ? odaAc(h) : cal(h); });
   return b;
 }));
-ucBoyut().catch((e) => { motor = null; HAYVANLAR.forEach(fotograf); tani(e); });
+ucBoyut().catch((e) => { motor = null; HAYVANLAR.forEach(fotograf); tani(e);
+  if (location.hash === "#tani") Promise.allSettled([kamYukle(), ...HAYVANLAR.map(hayvanYap)]).then((L) => tani(`${e} | okunan: ${L.filter((x) => x.status === "fulfilled").length} / 13 ${L.filter((x) => x.reason).map((x) => x.reason).join(" ")}`));
+});
 
 /* ---- kamera: seçilen hayvan telefonun gördüğü odaya konur ---- */
 const ACIK_ADRES = "https://sonerguvenozdemir-cmyk.github.io/hayvanlar/#kamera";   // kameraya izin veren herkese açık adres
