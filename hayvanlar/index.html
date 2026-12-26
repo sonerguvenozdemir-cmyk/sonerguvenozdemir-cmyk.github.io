@@ -15,9 +15,9 @@
   color-scheme:light;
 }
 *{box-sizing:border-box;margin:0}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;overflow-x:hidden;overflow-x:clip}
 body{background:var(--gok);color:var(--murekkep);font-family:"Grandstander","Trebuchet MS",sans-serif;font-weight:800;
-  min-height:100vh;min-height:100dvh;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+  overflow-x:hidden;overflow-x:clip;min-height:100vh;min-height:100dvh;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 button:focus-visible,a:focus-visible{outline:4px solid var(--murekkep);outline-offset:3px}
 img{-webkit-user-drag:none;pointer-events:none}
@@ -83,6 +83,8 @@ img{-webkit-user-drag:none;pointer-events:none}
 .kunye a{color:#1b588a}
 .kapat{position:fixed;z-index:1;top:calc(12px + env(safe-area-inset-top));right:14px;width:52px;height:52px;border-radius:50%;background:#1b588a;display:grid;place-items:center}
 
+/* uzun telefonda kartlar boyuna uzar, 12 hayvan ekranı doldurur */
+@media (orientation:portrait){.kart{justify-content:center;min-height:min(calc((100vh - 150px)/3),46vw);min-height:min(calc((100dvh - 150px)/3),46vw)}.kart span{flex:0 0 auto;margin-top:10px;font-size:clamp(.8rem,3.7vw,1.5rem)}}
 @media (min-width:600px){.izgara{gap:12px;padding-inline:14px}}
 @media (min-width:600px) and (orientation:landscape){.izgara{max-width:min(980px,118vh)}}
 @media (prefers-reduced-motion:reduce){
@@ -225,9 +227,10 @@ function sirala() {
       h.model = m; h.hareketler = motor.KART[h.id].split(" ");
       h.tuval = document.createElement("canvas"); h.kalem = h.tuval.getContext("2d"); h.tuval.width = h.tuval.height = motor.boy;
       if (m.a.ucan) m.oyna("suzul", 1.4); m.guncelle(.016); ciz(h); h.kart.firstChild.replaceChildren(h.tuval); h.kart.classList.add("hazir"); if (!azHareket) canlan(h, m.a.ucan ? Infinity : 1.5);
-    }).catch(() => {}).finally(() => { inen--; sirala(); });
+    }).catch(tani).finally(() => { inen--; sirala(); });
   }
 }
+const tani = (e) => { if (location.hash === "#tani") { uyari.hidden = false; uyari.firstElementChild.textContent = String(e && e.stack || e).slice(0, 400); } };   // sorun ararken: adresin sonuna #tani
 function olcu() {
   const g = HAYVANLAR[0].kart.firstChild.clientWidth || 80;
   return Math.min(640, Math.round(g * TASMA * Math.min(devicePixelRatio || 1, 2.5)));
@@ -288,7 +291,7 @@ izgara.append(...HAYVANLAR.map((h, i) => {
   b.addEventListener("click", () => { if (h.kaydi && performance.now() - h.kaydi < 350) return; secim ? odaAc(h) : cal(h); });
   return b;
 }));
-ucBoyut().catch(() => { motor = null; HAYVANLAR.forEach(fotograf); });
+ucBoyut().catch((e) => { motor = null; HAYVANLAR.forEach(fotograf); tani(e); });
 
 /* ---- kamera: seçilen hayvan telefonun gördüğü odaya konur ---- */
 const ACIK_ADRES = "https://sonerguvenozdemir-cmyk.github.io/hayvanlar/#kamera";   // kameraya izin veren herkese açık adres
