@@ -363,42 +363,47 @@ function yolSec(s) {
       [-1.2, 0.27],
     ];
   let iyi = null;
-  for (const y of [1, -1])
-    for (const a of [1.35, 1.15, 1.6, 0.9, 1.9])
-      for (const D of [1.35, 1, 0.65, 0.3])
-        for (const kv of [0.45, -0.45, 0])
-          for (const w of [0, -0.2, 0.2]) {
-            const u = D * (0.45 + 0.55 * o),
-              F = { x: s.ev.x + sin(b) * w, z: s.ev.z + cos(b) * w, yon: b + y * a };
-            // bitişten geriye: dingil izini takip eder
-            let c = abs(a - 1.35) * 0.4 + (1.35 - D) * 0.7 + (kv ? 0 : 0.12) + abs(w) * 0.3,
-              yon = F.yon,
-              ax = F.x + sin(yon) * (0.35 * o - L),
-              az = F.z + cos(yon) * (0.35 * o - L);
-            const n = 7,
-              P = [];
-            for (let i = 0; i <= n; i++) {
-              const px = ax + sin(yon) * L,
-                pz = az + cos(yon) * L;
-              for (const [q, r0] of G) {
-                const x = px + sin(yon) * q * o,
-                  z = pz + cos(yon) * q * o,
-                  r = r0 * o + 0.03;
-                for (const ad of ["kap", "su", "havuz", "basamak", "tunel", "cicek"]) {
-                  const e = s.esyalar[ad];
-                  if (e) c += max(0, s.icinde(e, x, z, r)[0]) * 9;
+  // önce çocuğa yandan görünen yollar; oda dar gelirse öbür yönler de denenir
+  const dene = (A) => {
+    for (const y of [1, -1])
+      for (const a of A)
+        for (const D of [1.35, 1, 0.65, 0.3])
+          for (const kv of [0.45, -0.45, 0])
+            for (const w of [0, -0.2, 0.2]) {
+              const u = D * (0.45 + 0.55 * o),
+                F = { x: s.ev.x + sin(b) * w, z: s.ev.z + cos(b) * w, yon: b + y * a };
+              // bitişten geriye: dingil izini takip eder
+              let c = abs(a - 1.35) * 0.4 + (1.35 - D) * 0.7 + (kv ? 0 : 0.12) + abs(w) * 0.3,
+                yon = F.yon,
+                ax = F.x + sin(yon) * (0.35 * o - L),
+                az = F.z + cos(yon) * (0.35 * o - L);
+              const n = 7,
+                P = [];
+              for (let i = 0; i <= n; i++) {
+                const px = ax + sin(yon) * L,
+                  pz = az + cos(yon) * L;
+                for (const [q, r0] of G) {
+                  const x = px + sin(yon) * q * o,
+                    z = pz + cos(yon) * q * o,
+                    r = r0 * o + 0.03;
+                  for (const ad of ["kap", "su", "havuz", "basamak", "tunel", "cicek"]) {
+                    const e = s.esyalar[ad];
+                    if (e) c += max(0, s.icinde(e, x, z, r)[0]) * 9;
+                  }
+                  if (H?.kapali(x, z, r)) c += 0.8;
                 }
-                if (H?.kapali(x, z, r)) c += 0.8;
+                c += max(0, hypot(px - s.ev.x, pz - s.ev.z) - s.menzil()) * 2;
+                P.push({ x: px, z: pz, yon });
+                ax -= (sin(yon) * u) / n;
+                az -= (cos(yon) * u) / n;
+                yon -= (kv * y) / n;
               }
-              c += max(0, hypot(px - s.ev.x, pz - s.ev.z) - s.menzil()) * 2;
-              P.push({ x: px, z: pz, yon });
-              ax -= (sin(yon) * u) / n;
-              az -= (cos(yon) * u) / n;
-              yon -= (kv * y) / n;
+              c += hypot(P[n].x - s.pos.x, P[n].z - s.pos.z) * 0.12;
+              if (!iyi || c < iyi.c) iyi = { c, u, w: (kv * y) / u, S: P[n] };
             }
-            c += hypot(P[n].x - s.pos.x, P[n].z - s.pos.z) * 0.12;
-            if (!iyi || c < iyi.c) iyi = { c, u, w: (kv * y) / u, S: P[n] };
-          }
+  };
+  dene([1.35, 1.15, 1.6, 0.9, 1.9]);
+  if (iyi.c > 1.6) dene([0.6, 0.3, 2.2, 2.6]);
   return iyi;
 }
 export function* arabaCek(s, { koy, kaldir, sepete }) {

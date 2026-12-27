@@ -3,6 +3,7 @@ import * as T from "three";
 import { yum } from "./hayvan.js";
 import { lokma, yemKabi } from "./esya.js";
 import { sur, koy, kaldir, sepete, zip } from "./ciftlik.js";
+import { KENDI, HEVES } from "./kucuk.js";
 const { sin, cos, min, max, PI, hypot, sqrt } = Math,
   TAU = 2 * PI,
   uret = (t) => () => (t = (t * 16807) % 2147483647) / 2147483647;
@@ -652,3 +653,94 @@ export const ESYA = {
   bogurtlen: (r) => sepet(r, "bogurtlen"),
   hurma: (r) => sepet(r, "hurma"),
 };
+
+/* -- canları isteyince kendiliğinden yaptıkları -- */
+const zar = (a, b) => a + Math.random() * (b - a);
+// filin hortumundan sırtına püskürttüğü: su damlası ya da tozu
+function* sirtina(s, ad, sure, tur) {
+  const z = sqrt(s.olc),
+    t0 = s.t;
+  let d = 0;
+  sure *= z;
+  s.oynat(ad, sure);
+  yield (dt) => {
+    const t = (s.t - t0) / sure;
+    if (t > 0.3 && t < 0.78 && (d -= dt) < 0) {
+      const su = tur === "su",
+        y = zar(-0.3, 0.3) * s.S,
+        w = zar(0.3, 1) * s.S,
+        c = 0.75;
+      d = su ? 0.02 : 0.03;
+      s.isr.at(su ? "damla" : "kirinti", s.agizDunya(), {
+        v: new T.Vector3((cos(s.yon) * y - sin(s.yon) * w) / c, zar(0.2, 0.55) * sqrt(s.S), (-sin(s.yon) * y - cos(s.yon) * w) / c),
+        boy: su ? 0.012 + 0.016 * s.S * Math.random() : zar(0.18, 0.36) * s.S,
+        omur: su ? 0.85 : 1.5,
+        g: su ? 2.4 : 0.7,
+        ...(su ? {} : { renk: "#cdbfa8", sis: 0.5 }),
+      });
+    }
+    return t >= 1;
+  };
+}
+Object.assign(KENDI, {
+  *hortumKokla(s) {
+    yield* s.gez();
+    yield* s.oyna("hortumKokla", zar(7, 8.5));
+  },
+  *kulakCirp(s) {
+    s.bak3();
+    yield* s.oyna("kulakCirp", 6.5);
+    s.h3.bakY = 0;
+  },
+  // yerden hortumuyla toz çeker, sırtına serper
+  *tozlan(s) {
+    yield* s.gez();
+    yield* s.oyna("cek", 2.6 * sqrt(s.olc));
+    yield* sirtina(s, "puskurt", 3, "toz");
+    yield* s.oyna("kulakCirp", 3.2);
+  },
+  // su kabından çeker, kendini serinletir
+  *dus(s) {
+    const su = s.esyalar.su;
+    if (!su || s.can.sukap < 0.2) return yield* KENDI.tozlan(s);
+    yield* s.yanas(su, s.agizZ, "su");
+    yield* s.oyna("cek", 3 * sqrt(s.olc));
+    s.can.sukap = max(0, s.can.sukap - 0.1);
+    su.kalan(s.can.sukap);
+    yield* sirtina(s, "puskurt", 3.2, "su");
+    yield* s.oyna("kulakCirp", 3.2);
+  },
+  *yalan(s) {
+    s.bak3();
+    yield* s.oyna("yalan", 3.6);
+    s.h3.bakY = 0;
+  },
+  *uzan(s) {
+    yield* s.oyna("uzan", zar(6.5, 8));
+  },
+  *gevisBak(s) {
+    yield* s.oyna("gevisBak", zar(8, 10));
+  },
+  // ağır ağır yürür, durur, geviş getirerek seyreder
+  *seyret(s) {
+    yield* s.gez();
+    yield* s.oyna("kaldir", 3.2);
+    yield* s.oyna("gevisBak", zar(6, 8));
+  },
+  *dinle(s) {
+    yield* s.oyna("dinle", zar(5, 6));
+  },
+  // dinler, hafifçe sıçrar, birkaç çevik adımla yer değiştirip yeniden kulak verir
+  *sek(s) {
+    yield* s.oyna("dinle", 4);
+    yield* s.oyna("zipla", 1.7 * sqrt(s.olc));
+    yield* s.gez();
+    yield* s.oyna("kulak", 2.2);
+  },
+});
+Object.assign(HEVES, {
+  fil: ["hortumKokla", "kulakCirp", "tozlan", "dus"],
+  zurafa: ["yalan", "uzan"],
+  deve: ["gevisBak", "seyret"],
+  geyik: ["dinle", "sek"],
+});

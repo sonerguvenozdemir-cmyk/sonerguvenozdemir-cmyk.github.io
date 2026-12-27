@@ -13,6 +13,8 @@ export const GOR = {
   yon: { value: V(0.26, 0.95, 0.18).normalize() }, // ışığın geldiği yan
   gren: { value: 0 }, // kamera greni
   an: { value: 0 },
+  los: { value: new T.Color(1, 1, 1) }, // ışıktan etkilenmeyen işaretlerin (kalp, balon, etiket, halka) ve su yansımasının odaya göre gücü
+  kenar: { value: new T.Color(0, 0, 0) }, // loş odada gövdenin kenarına vuran çok hafif ışık: siyah hayvan da seçilir
   tuyA: { value: 1 }, // tüy dokusunun gücü, 0 iken hiç okunmaz
   kabuk: 0, // tüy kabuğu sayısı (kalite basamağı yazar)
 };
@@ -20,6 +22,8 @@ export const kartIsigi = () => {
   GOR.isik.value.setRGB(1, 1, 1);
   GOR.yon.value.set(2.4, 5, 3.2).normalize();
   GOR.gren.value = GOR.kabuk = 0;
+  GOR.los.value.setRGB(1, 1, 1);
+  GOR.kenar.value.setRGB(0, 0, 0);
   GOR.tuyA.value = 1;
 };
 /* tüy: boy = kıl boyu (m), doku = desenin bir tekrarı (m), guc = desenin gücü, puru = pürüz, koyu = bundan koyu yer (burun, tırnak) tüysüz,
@@ -32,8 +36,11 @@ const TUY = {
     puru: 0.93,
     koyu: 0.03,
     islak: 0.035,
-    goz: [-0.172, 0.3022, 0.088, -0.42, 0.88, 0.25, 0.1664, 0.3022, 0.088, 0.42, 0.88, 0.25],
-    r: 0.0085,
+    goz: [-0.1571, 0.2978, 0.0884, -0.47, 0.815, 0.34, 0.1571, 0.2978, 0.0884, 0.47, 0.815, 0.34],
+    r: 0.0074,
+    par: 0.7,
+    kab: 0.0016,
+    dolgu: [0.0098, 0.0025, "#46220e"],
   },
   inek: {
     boy: 0.0032,
@@ -178,9 +185,41 @@ function kil() {
 }
 /* kameranın görüntüsüne uyum: parlak yerler fotoğraftaki gibi yumuşar, loş odada ince gren. odaya() her malzemeye ekler */
 export const TON =
-  "uniform float grenA,grenT;float grenS(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031+grenT);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\n" +
+  "uniform vec3 los,kenar;uniform float esA;uniform float grenA,grenT;float grenS(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031+grenT);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\n" +
   "vec3 tonla(vec3 c){vec3 q=max(c-.72,0.);c=min(c,.72)+.28*q/(q+.28);if(grenA>0.){float n=grenS(floor(gl_FragCoord.xy*.7))+grenS(floor(gl_FragCoord.yx*.7)+71.)-1.;c+=n*grenA*(.35+.65*sqrt(max(0.,1.-c.g)));}return max(c,0.);}\n";
-export const TON_U = { grenA: GOR.gren, grenT: GOR.an };
+export const TON_U = { grenA: GOR.gren, grenT: GOR.an, los: GOR.los, kenar: GOR.kenar, esA: GOR.tuyA };
+/* eşyanın yüzeyi: düz boyalı oyuncak gibi durmasın diye renk biraz soluk, yer yer koyu açık; kopyaların her biri ayrı tonda. Küçük basamakta (esA=0) leke hesabı yok */
+export const YUZEY_V = "varying vec4 vEs;\n";
+export const YUZEY_VK = `#include <begin_vertex>
+vEs=vec4(position,0.);
+#ifdef USE_INSTANCING
+vEs.w=fract(sin(float(gl_InstanceID)*12.9898)*43758.5453);
+#endif
+`;
+export const YUZEY = `varying vec4 vEs;float esV=.5;float esH(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float esN(vec3 p){vec3 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(mix(esH(i),esH(i+vec3(1,0,0)),f.x),mix(esH(i+vec3(0,1,0)),esH(i+vec3(1,1,0)),f.x),f.y),mix(mix(esH(i+vec3(0,0,1)),esH(i+vec3(1,0,1)),f.x),mix(esH(i+vec3(0,1,1)),esH(i+vec3(1,1,1)),f.x),f.y),f.z);}
+`;
+export const YUZEY_R = `#include <color_fragment>
+if(esA>0.)esV=mix(.5,esN(vEs.xyz*31.+7.)*.62+esN(vEs.xyz*173.)*.38,esA);
+{vec3 c=diffuseColor.rgb;c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,.88);diffuseColor.rgb=c*(.78+.28*esV)*(1.+(vEs.w-.5)*.22);}
+`;
+export const YUZEY_P = `#include <roughnessmap_fragment>
+roughnessFactor=clamp(roughnessFactor+(esV-.4)*.3,.05,1.);
+`;
+// ışık almayan malzeme de odanın karanlığına uyar: gece lamba gibi parlamaz. Malzemenin rengiyle çarpılır
+export const losCiz = (s) =>
+  s
+    .replace("void main() {", "uniform vec3 los;\nvoid main() {")
+    .replace("#include <opaque_fragment>", "outgoingLight*=los;\n#include <opaque_fragment>");
+export function losla(m) {
+  m.userData.los = 1;
+  m.onBeforeCompile = (s) => {
+    s.uniforms.los = GOR.los;
+    s.fragmentShader = losCiz(s.fragmentShader);
+  };
+  m.customProgramCacheKey = () => "los";
+  return m;
+}
 
 function kur(M, a, h, olcek) {
   const U = {
@@ -398,12 +437,13 @@ function kabukla(g, h, a) {
   K.groups = G.groups;
   K.instanceCount = 1;
   g.geometry = K;
-  const c = V();
+  const c = V(),
+    d = V();
   g.onBeforeRender = (r, s, kam) => {
     // kıl ekranda bir noktadan ince kalıyorsa kabuk çizilmez
     let n = 0;
     if (GOR.kabuk && a.boy) {
-      const u = max(0.1, c.setFromMatrixPosition(h.kok.matrixWorld).distanceTo(V().setFromMatrixPosition(kam.matrixWorld)) - h.boy * 0.5),
+      const u = max(0.1, c.setFromMatrixPosition(h.kok.matrixWorld).distanceTo(d.setFromMatrixPosition(kam.matrixWorld)) - h.boy * 0.5),
         o = h.kok.matrixWorld.getMaxScaleOnAxis(),
         px = (a.boy * o * (kam.projectionMatrix.elements[5] || 1.5) * 0.5 * (r.domElement.height || 1200)) / u;
       n = px > 5 ? GOR.kabuk : px > 1.6 ? min(1, GOR.kabuk) : 0;
@@ -413,6 +453,30 @@ function kabukla(g, h, a) {
   g.onBeforeShadow = () => {
     K.instanceCount = 1;
   };
+}
+/* köpeğin bakışı: göz kapakları aralanır, içe çöken kaşı kalkar; kapanınca kapak yine tam kapanır */
+function gozAc(G) {
+  const M = G.morphAttributes.position?.[1];
+  if (!M || G.userData.gozAc) return;
+  G.userData.gozAc = 1;
+  const P = G.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i),
+      y = P.getY(i),
+      z = P.getZ(i),
+      a = M.getX(i),
+      b = M.getY(i),
+      c = M.getZ(i),
+      kas = Math.exp(-(((Math.abs(x) - 0.049) / 0.017) ** 2) - ((y - 0.424) / 0.012) ** 2) * (z > 0.79 ? 1 : 0),
+      k = b < 0 ? 0.08 + 0.3 * yum(0.049, 0.06, Math.abs(x)) : 0.1,
+      dx = -a * k,
+      dy = -b * k + 0.0028 * kas,
+      dz = -c * k - 0.001 * kas;
+    if (Math.abs(dy) < 1e-6) continue;
+    P.setXYZ(i, x + dx, y + dy, z + dz);
+    if (Math.abs(a) + Math.abs(b) + Math.abs(c) > 1e-5) M.setXYZ(i, a - dx, b - dy, c - dz);
+  }
+  P.needsUpdate = M.needsUpdate = true;
 }
 /* gözün ıslaklığı: gözün üstünde yalnızca parıltısı görünen ince bir kabuk; pencere yansıması ışığın geldiği yanda durur */
 function gozTak(h, a, gz) {
@@ -487,7 +551,7 @@ function gozTak(h, a, gz) {
         // yassı kabuk, yönü küre gibi
         const o = V()
           .copy(q)
-          .addScaledVector(y, R * (0.16 + (c - 1) * 0.55))
+          .addScaledVector(y, R * (0.16 + (c - 1) * 0.55) + (a.kab || 0))
           .addScaledVector(x, (s * Math.cos(t) * R) / 0.87)
           .addScaledVector(z, (s * Math.sin(t) * R) / 0.87);
         p.push(o.x, o.y, o.z);
@@ -516,7 +580,7 @@ function gozTak(h, a, gz) {
     vertexShader: `varying vec3 nn,vv;
 void main() {vec3 transformed=position;
 #include <project_vertex>
-nn=normalize(mat3(modelMatrix)*normal);vv=(modelMatrix*vec4(position,1.)).xyz-cameraPosition;gl_Position.z-=.0004*gl_Position.w;}`,
+nn=normalize(mat3(modelMatrix)*normal);vv=(modelMatrix*vec4(position,1.)).xyz-cameraPosition;gl_Position=projectionMatrix*vec4(mvPosition.xyz*(1.-.0015/length(mvPosition.xyz)),1.);}`,
     fragmentShader: `#include <common>
 uniform vec3 isik,yon;uniform float ac;varying vec3 nn,vv;
 void main() {vec3 n=normalize(nn),v=normalize(vv),r=reflect(v,n),x=normalize(cross(vec3(0.,1.,0.),yon)+1e-4),y=cross(yon,x);
@@ -529,9 +593,73 @@ gl_FragColor=vec4(k,0.);
 #include <colorspace_fragment>
 }`,
   });
+  if (KAPAK[h.id]) kapakTak(h, a, gz, KAPAK[h.id], ek);
   h.kornea = ek(G, M);
   h.kornea.onBeforeRender = () => {
     M.uniforms.ac.value = (a.par ?? 1) * max(0, 1 - 1.6 * (h.gozK ?? h.goz ?? 0));
+  };
+}
+/* modelinde göz kapağı olmayanlar (geyik, deve, zürafa, fil): deri renginde ince bir kapak yukarıdan iner, ucunda kirpik çizgisi durur.
+   en, ust, alt, kab: yarı eni, üst ve alt boyu, kabarıklığı (göz yarıçapı katı); renk: kapak derisi */
+const KAPAK = {
+  geyik: { en: 1.5, ust: 1.05, alt: 0.85, kab: 0.34, renk: "#80552f" },
+  deve: { en: 1.4, ust: 1.0, alt: 0.8, kab: 0.42, renk: "#3d3127" },
+  zurafa: { en: 1.45, ust: 1.05, alt: 0.85, kab: 0.42, renk: "#79604a" },
+  fil: { en: 1.85, ust: 1.0, alt: 0.85, kab: 0.45, renk: "#574c43" },
+};
+function kapakTak(h, a, gz, K, ek) {
+  const N = 12,
+    S = 8,
+    n = (N + 1) * (S + 1),
+    G = new T.BufferGeometry(),
+    P = new T.BufferAttribute(new Float32Array(n * 6), 3),
+    C = new Float32Array(n * 6),
+    I = [],
+    d = new T.Color(K.renk),
+    c = d.clone(),
+    F = gz.map((q) => {
+      const y = q.yon.clone(),
+        x = V(0, 1, 0).cross(y).normalize(),
+        z = V().crossVectors(y, x);
+      return { q, y, x, z };
+    });
+  for (let e = 0; e < 2; e++)
+    for (let i = 0; i <= S; i++)
+      for (let j = 0; j <= N; j++) {
+        const o = e * n + i * (N + 1) + j;
+        // kenara doğru koyulaşır, en ucu kirpiktir
+        c.copy(d).multiplyScalar(i === S ? 0.08 : i === S - 1 ? 0.4 : 0.92 + 0.12 * Math.sin((i / S) * Math.PI));
+        C.set([c.r, c.g, c.b], o * 3);
+        if (i < S && j < N) I.push(o, o + N + 1, o + 1, o + 1, o + N + 1, o + N + 2);
+      }
+  G.setAttribute("position", P);
+  G.setAttribute("color", new T.BufferAttribute(C, 3));
+  G.setIndex(I);
+  const M = ek(G, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: T.DoubleSide }));
+  M.frustumCulled = false;
+  M.visible = false;
+  const R = a.r,
+    v = V();
+  h.gozKapat = (g) => {
+    if (!(M.visible = g > 0.04)) return;
+    F.forEach(({ q, y, x, z }, e) => {
+      for (let i = 0; i <= S; i++)
+        for (let j = 0; j <= N; j++) {
+          const s = (j / N) * 2 - 1,
+            w = 1 - s * s,
+            ust = K.ust * w,
+            uc = ust - (K.ust + K.alt) * w * g,
+            b = ust + (uc - ust) * (i / S),
+            r = min(1, s * s + (b / (b > 0 ? K.ust : K.alt)) ** 2);
+          v.copy(q)
+            .addScaledVector(x, R * K.en * s)
+            .addScaledVector(z, R * b)
+            .addScaledVector(y, R * K.kab * Math.sqrt(1 - r));
+          P.setXYZ(e * n + i * (N + 1) + j, v.x, v.y, v.z);
+        }
+    });
+    P.needsUpdate = true;
+    G.computeVertexNormals();
   };
 }
 export function gorunum(h, id = h.id) {
@@ -539,9 +667,12 @@ export function gorunum(h, id = h.id) {
     B = h.M[h.P[h.bas].kem],
     gz = a.goz ? [0, 6].map((i) => V(...a.goz.slice(i, i + 3)).applyMatrix4(B)) : [];
   gz.forEach((q, i) => (q.yon = V(...a.goz.slice(i * 6 + 3, i * 6 + 6)).transformDirection(B)));
+  // iskeletli ve iskeletsiz ağ aynı malzemeyi paylaşırsa çizici her karede iki shader arasında gidip gelir
+  for (const g of h.ag) if (!g.isSkinnedMesh && h.ag.some((x) => x.isSkinnedMesh && x.material === g.material)) g.material = g.material.clone();
   for (const g of h.ag) {
     const M = g.material;
     if (!M.isMeshStandardMaterial || M.name === "goz") continue;
+    if (id === "kopek" && g.isSkinnedMesh) gozAc(g.geometry);
     if (id === "geyik") dikis(g.geometry, 4);
     if (g.isSkinnedMesh) g.userData.dikis = dikisBirles(g);
     if (M.name === "yele" || M.name === "hav") M.roughness = M.name === "hav" ? 0.95 : 0.7;
@@ -553,5 +684,6 @@ export function gorunum(h, id = h.id) {
       kabukla(g, h, a);
     }
   }
+  h.gozYer = gz.map((q) => q.clone().applyMatrix4(B.clone().invert()));
   if (gz[0]) gozTak(h, a, gz);
 }

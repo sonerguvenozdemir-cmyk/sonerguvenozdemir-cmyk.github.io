@@ -1,5 +1,6 @@
 // Odadaki eşyalar: mama, su, ot, oyuncak, yatak. Hepsi burada three.js ile kurulur; boyları hayvana göredir (metre).
 import * as T from "three";
+import { GOR, losla } from "./gorunum.js";
 const { sin, cos, PI, min, max, abs, floor, ceil, sqrt } = Math,
   TAU = 2 * PI;
 const uret = (t) => () => (t = (t * 16807) % 2147483647) / 2147483647;
@@ -100,6 +101,27 @@ function suYuzey(r, renk, saydam) {
   m.normalMap.needsUpdate = true;
   m.normalMap.repeat.set(1.6, 1.6);
   m.normalScale.setScalar(0.16);
+  // su: ortası koyu, kenarı açık; dibinde oynaşan ışık çizgileri; alçaktan bakınca saydamlığı azalır, yansıması artar
+  const su = saydam < 1 && { suT: { value: 0 }, suR: { value: r }, los: GOR.los };
+  if (su) {
+    m.envMapIntensity = 1.3;
+    m.onBeforeCompile = (h) => {
+      Object.assign(h.uniforms, su);
+      h.vertexShader = "varying vec2 vSu;\n" + h.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvSu=position.xz;");
+      h.fragmentShader =
+        "varying vec2 vSu;uniform float suT,suR;\n" +
+        h.fragmentShader.replace(
+          "#include <opaque_fragment>",
+          `{float d=length(vSu)/suR;vec2 p=vSu*13./suR+normal.xy*.8;
+float q=sin(p.x+suT*1.1+sin(p.y*.7+suT*.8))+sin(p.y*1.2-suT*.9+sin(p.x*.8-suT*.6));
+outgoingLight=outgoingLight*mix(.74,1.06,d*d)+los*vec3(.85,1.,.96)*pow(1.-abs(q)*.5,7.)*.13*(1.-.5*d);
+float f=pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.);
+diffuseColor.a=mix(diffuseColor.a,.96,max(f,smoothstep(.93,1.,d)*.5));}
+#include <opaque_fragment>`,
+        );
+    };
+    m.customProgramCacheKey = () => "su";
+  }
   const s = ag(new T.CircleGeometry(r, 40).rotateX(-PI / 2), m),
     H = [0, 1, 2].map(() => {
       const a = new T.Mesh(
@@ -119,6 +141,7 @@ function suYuzey(r, renk, saydam) {
     ag: s,
     oynat(dt, g = 0, yer) {
       t += dt;
+      if (su) su.suT.value = t;
       sg += (g - sg) * min(1, dt * (g > sg ? 6 : 1.2));
       m.normalMap.offset.set(t * 0.035 + 0.02 * sin(t * 0.9), t * 0.022);
       m.normalScale.setScalar(0.16 + 0.55 * sg);
@@ -153,7 +176,7 @@ const topla = (...L) => {
 };
 
 /* ---- yiyecekler: { kok, kalan(0..1) } ---- */
-const SAMAN = ["#d9b75a", "#c9a24a", "#e5c977", "#b98f3c", "#d2ad55"],
+const SAMAN = ["#cdb36a", "#b99a58", "#d8c48a", "#a5884e", "#c2a865"],
   OT = ["#5f9a35", "#74ab3f", "#4c8630", "#86b84c"],
   YAP = ["#4e8b3a", "#649f45", "#3f7a33", "#7bb055"];
 const azalan = (a) => (k) => {
@@ -348,7 +371,7 @@ const YIYECEK = {
     const p = [];
     for (let i = 0; i <= 12; i++) {
       const u = i / 12;
-      p.push([0.2 * sin(PI * u ** 0.75) ** 0.8 * (1 - u * 0.25) + 0.001, u - 0.5]);
+      p.push([0.2 * sin(PI * u ** 0.75) ** 0.8 * (1 - u * 0.25) + 0.001, u - 0.6]);
     }
     const g = dondur(p, 18);
     g.scale(0.5, 1, 1);
@@ -360,17 +383,17 @@ const YIYECEK = {
     const kg = new T.ShapeGeometry(kuy);
     return parcali(3, (i) => {
       const m = mal(["#8ea9bd", "#9fb7c8", "#7f9db3"][i], 0.3, { metalness: 0.25 }),
-        k = ag(kg, mal("#6d8ba1", 0.5, { side: T.DoubleSide }), 0, 0.44, 0);
+        k = ag(kg, mal("#6d8ba1", 0.5, { side: T.DoubleSide }), 0, 0.34, 0);
       k.rotation.y = PI / 2;
-      const goz = [1, -1].map((s) => ag(new T.SphereGeometry(0.022, 8, 6), mal("#15181c", 0.2), s * 0.062, -0.36, 0.03)),
+      const goz = [1, -1].map((s) => ag(new T.SphereGeometry(0.022, 8, 6), mal("#15181c", 0.2), s * 0.062, -0.46, 0.03)),
         a = topla(ag(g, m), k, ...goz),
         d = topla(a);
-      a.scale.setScalar(r * 1.35);
+      a.scale.setScalar(r * 0.93); // kuyruğu kabın içinde kalır
       a.rotation.set(PI / 2, 0, PI / 2 + 0.1, "XYZ");
       a.rotation.order = "YXZ";
       a.rotation.set(PI / 2, i * 0.5 - 0.5, 0);
       a.rotateY(PI / 2);
-      d.position.set((i - 1) * r * 0.42, r * 0.13 + (i === 1 ? r * 0.1 : 0), 0);
+      d.position.set((i - 1) * r * 0.3, r * 0.13 + (i === 1 ? r * 0.1 : 0), 0);
       return d;
     });
   },
@@ -491,7 +514,7 @@ function kap(r, yk, renk) {
 }
 export function suKabi(r, yk) {
   const k = kap(r, yk, "#3f86c4"),
-    y = suYuzey(r * 0.9, "#6db7dd", 0.72),
+    y = suYuzey(r * 0.9, "#84b4c8", 0.6),
     s = y.ag;
   s.position.y = k.ic;
   k.add(s);
@@ -566,6 +589,20 @@ export function lokma(tur, r) {
     k.position.set(0, -r * 0.35, 0);
     return topla(k);
   }
+  if (tur === "ot") {
+    // ağzın iki yanından sarkan taze ot tutamı
+    const z = uret(47),
+      a = cok(bicak(), mal("#fff", 0.8, { side: T.DoubleSide }), 22, (i) => {
+        const y = i % 2 ? 1 : -1;
+        return {
+          p: [(z() - 0.5) * r * 0.5, (z() - 0.6) * r * 0.3, (z() - 0.5) * r * 0.5],
+          r: [z() * 0.9 - 0.45, z() * 0.8 - 0.4, y * (1.75 + z() * 0.75)],
+          s: [r * 11, r * (1.7 + z() * 0.9), r * 2],
+          c: OT[i % 4],
+        };
+      });
+    return topla(a);
+  }
   const z = uret(43),
     ot = tur === "saman",
     n = ot ? 34 : 12,
@@ -606,7 +643,7 @@ export function havuz(r) {
       const a = ag(new T.TorusGeometry(r, t, 14, 56).rotateX(PI / 2), i % 2 ? m2 : m1, 0, t * (1 + i * 1.6), 0);
       return a;
     }),
-    y = suYuzey(r, "#63b9df", 0.66),
+    y = suYuzey(r, "#79b6cd", 0.58),
     s = y.ag,
     d = ag(new T.CircleGeometry(r, 48).rotateX(-PI / 2), mal("#bfe3f2", 0.7), 0, 0.006, 0);
   s.position.y = t * 2.7;
@@ -724,30 +761,57 @@ const bicim = {
     return s;
   },
 };
+// işaretlerin malzemeleri ortaktır ve yeniden kullanılır: her kalpte yeni malzeme, son kalp gidince silinen shader takılma yapıyordu
+const ISM = { duz: [], top: [], sis: [] },
+  ISG = {};
+const isMal = (tur, renk) => {
+  const m =
+    ISM[tur].pop() ||
+    (tur === "duz"
+      ? losla(new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, forceSinglePass: true, depthWrite: false }))
+      : tur === "sis"
+        ? new T.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, map: sisYap() })
+        : new T.MeshStandardMaterial({ roughness: 0.35, transparent: true }));
+  m.color.set(renk);
+  m.opacity = 1;
+  return m;
+};
 const RENK = { kalp: "#e8505b", uyku: "#fffaf0", yildiz: "#ffcf3f", damla: "#8fd0ee", kirinti: "#c9a24a", ot: "#74ab3f", sut: "#fffdf6" };
+// toz bulutu: kenarına doğru eriyen yumuşak leke
+let sisDoku;
+function sisYap() {
+  if (sisDoku) return sisDoku;
+  const n = 32,
+    d = new Uint8Array(n * n * 4).fill(255);
+  for (let i = 0; i < n * n; i++) {
+    const x = ((i % n) + 0.5) / n - 0.5,
+      y = (Math.floor(i / n) + 0.5) / n - 0.5;
+    d[i * 4 + 3] = 255 * Math.max(0, 1 - 4 * (x * x + y * y)) ** 2;
+  }
+  sisDoku = new T.DataTexture(d, n, n, T.RGBAFormat);
+  sisDoku.magFilter = T.LinearFilter;
+  sisDoku.needsUpdate = true;
+  return sisDoku;
+}
 export class Isaretler {
   constructor(kok) {
     this.kok = kok;
     this.L = [];
-    this.G = {};
   }
   geo(t) {
-    return (this.G[t] ||= bicim[t] ? new T.ShapeGeometry(bicim[t]()) : new T.SphereGeometry(0.5, 8, 6));
+    return (ISG[t] ||= t === "sis" ? new T.PlaneGeometry(1, 1) : bicim[t] ? new T.ShapeGeometry(bicim[t]()) : new T.SphereGeometry(0.5, 8, 6));
   }
-  at(t, p, { v = V(0, 0.2, 0), boy = 0.06, omur = 1.8, g = 0, renk } = {}) {
+  at(t, p, { v = V(0, 0.2, 0), boy = 0.06, omur = 1.8, g = 0, renk, sis = 0 } = {}) {
     if (this.L.length > 90) return;
     const duz = !!bicim[t],
-      m = new T.Mesh(
-        this.geo(t),
-        duz
-          ? new T.MeshBasicMaterial({ color: renk || RENK[t], transparent: true, side: T.DoubleSide, depthWrite: false })
-          : new T.MeshStandardMaterial({ color: renk || RENK[t], roughness: 0.25, transparent: true }),
-      );
+      tur = sis ? "sis" : duz ? "duz" : "top",
+      m = new T.Mesh(this.geo(sis ? "sis" : t), isMal(tur, renk || RENK[t]));
     m.position.copy(p);
     m.scale.setScalar(0.001);
     m.renderOrder = duz ? 5 : 0;
     this.kok.add(m);
-    this.L.push({ m, v: v.clone(), boy, omur, t: 0, g, duz, f: Math.random() * 6 });
+    if (sis) m.material.emissive.set(m.material.color).multiplyScalar(0.45);
+    this.L.push({ m, v: v.clone(), boy, omur, t: 0, g, duz, sis, tur, f: Math.random() * 6 });
   }
   guncelle(dt, goz) {
     this.L = this.L.filter((q) => {
@@ -755,7 +819,7 @@ export class Isaretler {
       const u = q.t / q.omur;
       if (u >= 1 || q.m.position.y < 0) {
         q.m.removeFromParent();
-        q.m.material.dispose();
+        ISM[q.tur].push(q.m.material);
         return false;
       }
       q.v.y -= q.g * dt;
@@ -764,19 +828,24 @@ export class Isaretler {
         q.m.position.x += sin(q.t * 2.4 + q.f) * 0.03 * dt;
         q.m.lookAt(goz);
       }
-      q.m.scale.setScalar(q.boy * min(1, u * 6));
-      q.m.material.opacity = min(1, (1 - u) * 2.5);
+      if (q.sis) q.m.lookAt(goz);
+      // sis: toz bulutu, yayıldıkça büyür ve silinir
+      q.m.scale.setScalar(q.boy * (q.sis ? 0.4 + 1.6 * u : min(1, u * 6)));
+      q.m.material.opacity = q.sis ? q.sis * min(1, u * 5) * (1 - u) : min(1, (1 - u) * 2.5);
       return true;
     });
   }
   bitir() {
-    for (const q of this.L) q.m.removeFromParent();
+    for (const q of this.L) {
+      q.m.removeFromParent();
+      ISM[q.tur].push(q.m.material);
+    }
     this.L = [];
   }
 }
 // istediğini gösteren düşünce balonu: içinde o şeyin küçüğü durur
 export function balon(b) {
-  const m = new T.MeshBasicMaterial({ color: "#fffaf0", side: T.DoubleSide }),
+  const m = losla(new T.MeshBasicMaterial({ color: "#fffaf0", side: T.DoubleSide })),
     k = topla();
   for (const [r, x, y] of [
     [0.5, 0, 0.2],
@@ -820,7 +889,7 @@ export const YAZI = {
 export function etiket(t) {
   const d = YAZI.yap(t);
   if (!d) return null;
-  const a = new T.Mesh(new T.PlaneGeometry(1, 0.35), new T.MeshBasicMaterial({ map: d, transparent: true, depthWrite: false }));
+  const a = new T.Mesh(new T.PlaneGeometry(1, 0.35), losla(new T.MeshBasicMaterial({ map: d, transparent: true, depthWrite: false })));
   a.renderOrder = 6;
   return a;
 }

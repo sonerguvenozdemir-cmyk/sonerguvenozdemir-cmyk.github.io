@@ -50,7 +50,7 @@ export function yuvaYap(r) {
     a = new T.InstancedMesh(new T.BoxGeometry(1, 0.0045, 0.006), new T.MeshStandardMaterial({ color: "#fff", roughness: 0.95 }), n),
     q = new T.Object3D(),
     c = new T.Color(),
-    R = ["#d9b75a", "#c9a24a", "#e5c977", "#b98f3c", "#a67f36"];
+    R = ["#cdb36a", "#b99a58", "#d8c48a", "#a5884e", "#94773f"];
   for (let i = 0; i < n; i++) {
     const b = z() * TAU,
       dip = i < 190,
@@ -261,13 +261,42 @@ export function* kosustur(s) {
   yield* s.oyna("kanatCirp", 1.5);
   s.h3.bakY = 0;
 }
+// yemlenme: eşeler, bir adım geri çekilip açtığı yere bakar, gagalar
+export function* esele(s) {
+  const n = Math.random() < 0.5 ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const u = zar(2.2, 2.8);
+    s.oynat("esele", u);
+    yield* s.bekle(u - 0.35);
+    const g = s.gen * zar(0.35, 0.5);
+    s.oynat("otla", 2.6); // başını kaldırmadan geri çekilir
+    yield* s.kay(s.pos.x - sin(s.yon) * g, s.pos.z - cos(s.yon) * g, s.yon, 0.55);
+    yield* s.bekle(1.9);
+  }
+  yield* s.bekle(0.3);
+}
+// civciv olduğu yere çöker, gözleri kapanır, başı düşer; biraz sonra uyanıp gerinir
+export function* kestir(s) {
+  const h = s.h3;
+  yield* s.oyna("silkin", 1.6);
+  h.yatis = 1;
+  yield* s.bekle(1.8);
+  h.uyku = 1;
+  yield* s.bekle(zar(5, 8));
+  h.uyku = 0;
+  yield* s.bekle(1.1);
+  yield* s.kalk();
+  yield* s.oyna("gerin", 2.4);
+}
 // kendi hâlindeyken tavuğa özgü işler; bir şey yaptıysa true
 export function* kendiHali(s) {
   const c = s.can;
   if (c.evre() < 1) {
     if (s.t < (s.kosSon ?? 5)) return false;
     s.kosSon = s.t + zar(11, 20);
-    yield* kosustur(s);
+    // birkaç koşudan sonra yorulup kestirir
+    if ((s.kosN = (s.kosN || 0) + 1) % 3 === 0) yield* kestir(s);
+    else yield* kosustur(s);
     return true;
   }
   if (!c.yuvada && c.evre() >= 1 && c.hazir("yumurta") && s.t > (s.yumSon ?? 14)) {
@@ -278,6 +307,11 @@ export function* kendiHali(s) {
   if (s.t > (s.tozSon ?? 40) && Math.random() < 0.25) {
     s.tozSon = s.t + 70;
     yield* tozBanyosu(s);
+    return true;
+  }
+  if (s.t > (s.eseSon ?? 8) && Math.random() < 0.4) {
+    s.eseSon = s.t + zar(16, 26);
+    yield* esele(s);
     return true;
   }
   return false;

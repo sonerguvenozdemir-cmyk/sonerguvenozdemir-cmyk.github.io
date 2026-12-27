@@ -315,7 +315,7 @@ export function yunBoy(h, dolu) {
 }
 /* ---- keçinin memesi: modelde yok, karnın arkasına küçük bir meme eklenir ---- */
 export function memeTak(h, hazirla) {
-  const m = mal("#cdb3a4", 0.85),
+  const m = mal("#e3c6b8", 0.8),
     g = dondur(
       [
         [0, -0.04],
@@ -329,6 +329,7 @@ export function memeTak(h, hazirla) {
     ),
     kem = h.M.findIndex((_, i) => h.par[i] === 0 && h.K[i].name && /Spine|Pelvis|Hip|Body|Root/i.test(h.K[i].name)),
     ke = kem < 0 ? h.par.indexOf(0) : kem;
+  m.userData.hayvan = 1;
   hazirla(m);
   const ekle = (geo, x, y, z) => {
     const a = new T.Mesh(geo, m);
@@ -343,11 +344,13 @@ export function memeTak(h, hazirla) {
     h.govde.add(a);
     h.ag.push(a);
     h.kati.push(a);
+    return a;
   };
   g.scale(1, 1, 1.35);
   ekle(g, 0, MEME.keci.y + 0.052, MEME.keci.z);
-  for (const x of [-1, 1])
-    ekle(
+  // meme uçları: sağılırken aşağı uzar (uzat 0..1)
+  h.memeUc = [1, -1].map((x) => {
+    const a = ekle(
       dondur(
         [
           [0, -0.012],
@@ -361,11 +364,39 @@ export function memeTak(h, hazirla) {
       MEME.keci.y + 0.01,
       MEME.keci.z,
     );
+    const y0 = a.yerel.clone(),
+      m4 = new T.Matrix4();
+    return (u) => a.yerel.copy(y0).multiply(m4.makeScale(1 - 0.12 * u, 1 + 0.55 * u, 1 - 0.12 * u));
+  });
 }
 // meme uçlarının yeri ve altına giren takımın ölçüsü (tam boy hayvanda metre)
 const MEME = {
-  inek: { x: 0.036, y: 0.292, z: -0.28, dz: 0.04, r: 0.098, h: 0.145, tz: 0.03, tr: 0.13 },
-  keci: { x: 0.02, y: 0.247, z: -0.08, dz: 0, r: 0.066, h: 0.1, tz: 0.12, tr: 0.105 },
+  // uc: arka ve ön meme ucu (y, z)
+  inek: {
+    x: 0.037,
+    z: -0.27,
+    uc: [
+      [0.297, -0.313],
+      [0.307, -0.225],
+    ],
+    r: 0.098,
+    h: 0.145,
+    tz: 0.03,
+    tr: 0.13,
+  },
+  keci: {
+    x: 0.02,
+    y: 0.247,
+    z: -0.08,
+    uc: [
+      [0.246, -0.08],
+      [0.246, -0.08],
+    ],
+    r: 0.066,
+    h: 0.1,
+    tz: 0.12,
+    tr: 0.105,
+  },
 };
 
 /* ---- yardımcılar ---- */
@@ -466,7 +497,7 @@ export const CIFTLIK = {
       kY(y * dis * 0.94 * yum(1.2, 0.6, t), m.z - 0.0);
     });
     // iki memeden sırayla süt
-    const sm = mal("#fffdf8", 0.35, { emissive: "#6b675c", emissiveIntensity: 0.4 }),
+    const sm = mal("#fffefb", 0.35, { emissive: "#fffaf0", emissiveIntensity: 0.32 }),
       ip = [0, 1].map(() => {
         const a = ag(new T.CylinderGeometry(0.0042, 0.0058, 1, 8).translate(0, -0.5, 0), sm);
         a.visible = false;
@@ -481,10 +512,14 @@ export const CIFTLIK = {
       ip.forEach((a, i) => {
         const q = (((f + i * 0.5) % 1) + 1) % 1,
           b = yum(0, 0.12, q) * yum(0.62, 0.44, q) * yum(0, 0.3, t) * yum(1, 0.96, u);
+        h.memeUc?.[i](b);
         a.visible = b > 0.03;
         if (!a.visible) return;
-        const p = govdede(s, V((i ? 1 : -1) * m.x, m.y, m.z + (i ? m.dz : -m.dz))),
-          e = yerde(s, (i ? 1 : -1) * m.x * 0.5, m.z + (i ? m.dz : -m.dz) * 0.6, kv.y),
+        // çapraz iki meme; yarısında öteki çapraza geçilir
+        const x = (i ? -1 : 1) * (u < 0.5 || h.memeUc ? 1 : -1) * m.x,
+          [uy, uz] = m.uc[i],
+          p = govdede(s, V(x, uy - (h.memeUc ? 0.005 * b : 0), uz)),
+          e = yerde(s, x * 0.5, m.z + (uz - m.z) * 0.6, kv.y),
           d = p.clone().sub(e),
           L = d.length(),
           ilk = yum(0, 0.12, q);
@@ -506,6 +541,7 @@ export const CIFTLIK = {
       });
     });
     kaldir(s, ...ip);
+    h.memeUc?.forEach((f) => f(0));
     kv.kalan(0.88);
     // kova dışarı alınır, içinden dolu şişe çıkar
     yield* sur(0.9, (t, dt, u) => kY(y * dis * 0.94 * yum(0, 1, u), m.z));
@@ -542,15 +578,16 @@ export const CIFTLIK = {
       ym = mal("#efe6d0", 0.98),
       ym2 = mal("#ddd0b4", 0.98),
       yer = [],
-      T0 = [0.42, 0.95, 1.45, 1.92],
-      Z0 = [0.16, 0.24, 0.3, 0.27],
-      Z1 = [-0.33, -0.34, -0.34, -0.3],
+      // son geçiş göğsün yünü: omuzdan öne, sonra geriye
+      T0 = [0.42, 0.95, 1.45, 1.92, 1.3],
+      Z0 = [0.16, 0.24, 0.3, 0.27, 0.4],
+      Z1 = [-0.33, -0.34, -0.34, -0.3, -0.33],
       YE = 0.44,
       mkO = 0.55 + 0.45 * o;
     Y.elle = true;
     s.hazirMal(topla(new T.Mesh(undefined, ym), new T.Mesh(undefined, ym2)));
     h.sagYan = y;
-    h.oyna("kirkil", 10.4);
+    h.oyna("kirkil", 12.3);
     // yün yüzeyi: gövde ekseninin çevresinde açıya ve boya göre yarıçap
     const yuzey = (z, f) => {
       let a = 0,
@@ -623,12 +660,12 @@ export const CIFTLIK = {
       let dir = false;
       yield* sur(GEC, (t, dt, u) => {
         const z = Z0[i] + (Z1[i] - Z0[i]) * u;
-        koyMk(z, T0[i] + 0.012 * sin(t * 60), 0, dt);
+        koyMk(z, T0[i] + (i === N - 1 ? 0.7 * u : 0) + 0.012 * sin(t * 60), 0, dt);
         for (let j = 0; j < Y.n; j++) {
           const p = Y.k[j];
           if (Y.a[j] >= 1 || p.z < z - 0.05) continue;
           const f = atan2(abs(p.x), p.y - YE);
-          if (f < T0[i] + 0.3) Y.a[j] = min(1, Y.a[j] + dt * 7 * yum(-0.05, 0.03, p.z - z));
+          if (f < T0[i] + 0.3 || i === N - 1) Y.a[j] = min(1, Y.a[j] + dt * 7 * yum(-0.05, 0.03, p.z - z));
         }
         yunYaz(h);
         if ((say -= dt) < 0) {
@@ -640,7 +677,7 @@ export const CIFTLIK = {
       const son = i === N - 1;
       yield* sur(DON, (t, dt, u) => {
         const q = yum(0, 1, u);
-        if (son) koyMk(Z1[i], T0[i], 0.3 * q, dt);
+        if (son) koyMk(Z1[i], T0[i] + 0.7, 0.3 * q, dt);
         else koyMk(Z1[i] + (Z0[i + 1] - Z1[i]) * q, T0[i] + (T0[i + 1] - T0[i]) * q, 0.1 * sin(PI * q), dt);
         if (son) {
           mk.scale.setScalar(max(0.001, 0.17 * mkO * (1 - q)));
@@ -678,6 +715,46 @@ export const CIFTLIK = {
     h.bakY = 0;
     yield* s.oyna("silkin", 2);
     yield* s.sevin();
+  },
+};
+// kendiliğinden yaptıkları (evcil.js KENDI ve HEVES'e katar)
+const genc = (s) => s.olc < 0.8;
+export const HAL = {
+  *yalan(s) {
+    yield* s.don(s.yandan(zar(0.9, 1.3)));
+    yield* s.oyna("yalan", zar(3.6, 4.6));
+    yield* s.oyna(Math.random() < 0.5 ? "silkin" : "kulak", 2);
+  },
+  *sinekKov(s) {
+    for (const a of ["kulak", "sinek", "kuyruk"]) yield* s.oyna(a, a === "sinek" ? 3 : 2);
+  },
+  // yeri eşeler, başını savurup kişner
+  *eseleAt(s) {
+    yield* s.don(s.yandan(zar(0.7, 1.2)));
+    yield* s.oyna("esele", 3);
+    yield* s.oyna("basAt", 2);
+    s.bak3();
+    if (Math.random() < 0.4) yield* s.ot();
+    else yield* s.bekle(0.8);
+    s.h3.bakY = 0;
+  },
+  // kuzu, buzağı, oğlak: koşar, durup zıplar, yine koşar; büyükler ağır ağır gezip silkinir
+  *kosZip(s) {
+    if (!genc(s) && s.id !== "keci") {
+      yield* s.gez();
+      yield* s.oyna("silkin", 2);
+      return;
+    }
+    for (let i = 0; i < 2; i++) {
+      yield* s.gez(genc(s) ? 1.9 : 1.5);
+      yield* s.oyna(s.id === "keci" ? "yanZip" : "zipla", s.id === "keci" ? 2.4 : 1.5);
+    }
+    yield* s.oyna("silkin", 1.8);
+  },
+  *tosla(s) {
+    yield* s.don(s.yandan(1.2));
+    yield* s.oyna("durt", 2.2);
+    yield* s.oyna("yanZip", 2.4);
   },
 };
 export { sur, koy, kaldir, sepete, zip };

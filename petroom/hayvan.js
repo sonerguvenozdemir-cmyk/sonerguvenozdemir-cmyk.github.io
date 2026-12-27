@@ -35,6 +35,7 @@ export const AYAR = {
     on3: 0,
     arka3: 0,
     oturur: 1,
+    sakin: 1,
     arkaYon: [1, 1, -1],
     uykuBoy: [56, -54, 0],
     kasi: [0.16, 0.35, 0.15, 0.2],
@@ -58,6 +59,7 @@ export const AYAR = {
     bo: 0.8,
   },
   koyun: {
+    donAdim: 0.85, // yerinde dönerken ağır döner, kısa kısa basar
     diz: 1,
     onYon: [1, -1],
     arkaYon: [1, -1, 1],
@@ -113,6 +115,7 @@ export const AYAR = {
     egil: 95,
   },
   inek: {
+    donAdim: 0.8, // yerinde dönerken ağır döner, kısa kısa basar
     diz: 1,
     onYon: [1, -1],
     on3: 1.35,
@@ -202,6 +205,7 @@ export const AYAR = {
     ba: 0.6,
   },
   keci: {
+    donAdim: 0.9, // yerinde dönerken ağır döner, kısa kısa basar
     diz: 1,
     onYon: [-1, 1, -1],
     dizIc: 0.32,
@@ -528,9 +532,18 @@ export const HAREKET = {
     k.ku += 12 * abs(a);
     k.kd += 22 * dal(t * 2.4) * z;
   },
-  silkin: (k, u, z, t) => {
+  silkin: (k, u, z, t, h) => {
     const a = ara(u, 0, 0, 0.12, 0.5, 0.3, 1, 0.7, 0.9, 1, 0),
       s = dal(t * 5.2);
+    if (h?.id === "kopek") {
+      // köpek bacaklarını açıp baştan kuyruğa bütün gövdesiyle silkinir
+      const c = yum(0.18, 0.42, u) * yum(1, 0.82, u);
+      for (let i = 0; i < 4; i++) k.a[i][0] += (i % 2 ? -0.022 : 0.022) * yum(0, 0.15, u) * yum(1, 0.88, u);
+      k.y -= 0.022 * a;
+      k.sk = max(k.sk, a);
+      k.yt += 5 * dal(t * 5.2 - 0.2) * c;
+      k.go += 0.6 * a;
+    }
     k.bx += 25 * s * a;
     k.yt += 5 * dal(t * 5.2 - 0.18) * a;
     k.bd += 7 * dal(t * 5.2 + 0.2) * a;
@@ -715,8 +728,10 @@ export const HAREKET = {
       k.b0 += 1.2 * dal(t * 0.31) * a;
       k.bz += (3.5 * dal(t * 0.23) + 4 * kp) * a;
       k.bd += 2 * dal(t * 0.17) * a;
-      k.c += 8 * (0.5 - 0.5 * cos(TAU * t * 1.45)) * yum(0.8, 1, a);
-      k.cy += 3 * dal(t * 1.45 + 0.2) * yum(0.8, 1, a);
+      // su içerken dudakları kapalıdır, çenesi ancak kıpırdar
+      const ic = h.icer && h.id !== "kopek" ? 0.22 : 1;
+      k.c += 8 * (0.5 - 0.5 * cos(TAU * t * 1.45)) * yum(0.8, 1, a) * ic;
+      k.cy += 3 * dal(t * 1.45 + 0.2) * yum(0.8, 1, a) * ic;
       if (h.id === "kopek") k.c += 14 * max(0, dal(t * 1.45 + 0.25)) * yum(0.6, 1, a);
       k.kd += 15 * dal(t * 0.8) * z;
       return;
@@ -761,6 +776,86 @@ export const HAREKET = {
     k.h2 += 3 * dal(t * 0.8) * a;
     k.sk = max(k.sk, a);
     k.ku += 18 * dal(t * 0.5) * z;
+  },
+  // fil: hortumunu yere uzatıp koklar; ucu iki yana gezer, sonra kalkıp havayı koklar
+  hortumKokla: (k, u, z, t, h) => {
+    const a = ara(u, 0, 0, 0.16, 1, 0.56, 1, 0.7, 0),
+      b = ara(u, 0.56, 0, 0.74, 1, 0.88, 1, 1, 0);
+    hortumla(k, h, "kap", a * 0.93);
+    hortumla(k, h, "yukari", b * 0.72);
+    k.hy += (13 * dal(t * 0.23) + 2 * dal(t * 1.3)) * a + 9 * dal(t * 0.4) * b;
+    k.h2 += (2.2 * dal(t * 1.9) + 1.5) * a + 5 * dal(t * 0.8) * b;
+    k.by += 5 * a - 5 * b;
+    k.bd += 7 * dal(t * 0.23 - 0.08) * a;
+    k.sk = max(k.sk, a, b);
+    k.ku += 12 * dal(t * 0.45) * z;
+    k.kd += 12 * dal(t * 0.6) * z;
+  },
+  // serinlemek için iri kulaklarını ağır ağır öne arkaya sallar
+  kulakCirp: (k, u, z, t) => {
+    k.ku += 30 * dal(t * 0.62) * z;
+    k.by += 2.5 * dal(t * 0.62 - 0.15) * z;
+    k.hy += 5 * dal(t * 0.31) * z;
+    k.h2 += 3 * dal(t * 0.42) * z;
+    k.kd += 16 * dal(t * 0.5) * z;
+  },
+  // zürafa: uzun diliyle dudağını, burnunu yalar
+  yalan: (k, u, z, t, h) => {
+    const s = t / max(u, 1e-4),
+      n = max(1, floor((s + 0.2) / 1.7)),
+      q = (t / s) * n,
+      i = floor(min(q, n - 0.001)),
+      c = q - i,
+      y = i % 2 ? -h.yan : h.yan,
+      e = ara(c, 0.08, 0, 0.42, 1, 0.56, 1, 0.86, 0);
+    k.c += 9 * ara(c, 0, 0, 0.14, 1, 0.8, 0.8, 0.96, 0) * z;
+    k.dl = max(k.dl, e * z);
+    k.dx += 0.021 * y * ara(c, 0.1, 1, 0.42, 1, 0.75, -1) * e;
+    k.bas -= 5 * e * z;
+    k.bz += 3 * y * e * z;
+    k.go = max(k.go || 0, 0.35 * e);
+    k.ku += 10 * dal(t * 0.5) * z;
+    k.kd += 14 * dal(t * 0.6) * z;
+  },
+  // boynunu ağır ağır yukarı uzatır, tepeden iki yana bakar
+  uzan: (k, u, z, t, h) => {
+    const a = ara(u, 0, 0, 0.32, 1, 0.78, 1, 1, 0),
+      b = ara(u, 0.28, 0, 0.46, 1, 0.56, 1, 0.74, -0.8, 0.8, -0.8, 1, 0) * h.yan;
+    k.by -= 17 * a;
+    k.bas += 5 * a;
+    k.ei -= 1.2 * a;
+    k.bd += 24 * b;
+    k.bz += 5 * b;
+    k.ku -= 8 * a;
+    k.sk = max(k.sk, 0.7 * a);
+    k.kd += 12 * dal(t * 0.45) * z;
+  },
+  // deve: geviş getirirken başını ağır ağır bir yandan öbürüne çevirip çevresine bakar
+  gevisBak: (k, u, z, t, h) => {
+    const b = ara(u, 0, 0, 0.2, 1, 0.42, 1, 0.62, -0.9, 0.84, -0.9, 1, 0) * h.yan;
+    HAREKET.gevis(k, u, z, t, h);
+    k.bd += 24 * b;
+    k.bz += 5 * b;
+    k.go = max(k.go || 0, 0.25 * z);
+    k.kd += 14 * dal(t * 0.4) * z;
+  },
+  // geyik: başını kaldırıp donar, kulakları ayrı ayrı döner, sesin geldiği yana birden bakar, ön ayağını kaldırıp yere vurur
+  dinle: (k, u, z, t, h) => {
+    const a = ara(u, 0, 0, 0.09, 1, 0.9, 1, 1, 0),
+      b = ara(u, 0.4, 0, 0.46, 1, 0.84, 1, 0.97, 0) * h.yan,
+      i = h.yan > 0 ? 1 : 0;
+    k.sk = max(k.sk, a);
+    k.by -= 11 * a;
+    k.bas += 5 * a;
+    k.bd += 27 * b;
+    k.ku -= 7 * a;
+    k.a[i][1] += 0.2 * ara(u, 0.55, 0, 0.62, 1, 0.76, 1, 0.79, 0);
+    k.a[i][2] += 0.04 * ara(u, 0.55, 0, 0.62, 1, 0.76, 1, 0.79, 0);
+    if (h.kt)
+      h.kt.forEach((e, j) => {
+        e.n = 1;
+        e.h = 24 * ara(u, 0.05, 0, 0.12, j ? 1 : -0.4, 0.26, j ? 1 : -0.4, 0.31, j ? -0.5 : 1, 0.5, j ? -0.5 : 1, 0.56, 0.7, 0.85, 0.7, 0.95, 0);
+      });
   },
   // arabayı çekerken: kalkışta boynunu indirip göğsünü kayışa yaslar, sonra adımla başını sallayarak yürür
   arabaCek: (k, u, z, t, h) => {
@@ -902,6 +997,22 @@ export const HAREKET = {
     k.bas -= 3 * y * z;
     k.ku += 7 * max(0, dal(t * 0.6)) * z;
   },
+  // başını böğrüne çevirip tüylerini yalar: kısa, yukarı çeken baş vuruşları
+  yalan: (k, u, z, t, h) => {
+    const s = t / max(u, 1e-4),
+      a = yum(0, 0.9, t) * yum(0, 0.8, s - t),
+      y = h.yan,
+      v = kes(t * 1.25),
+      q = (v < 0.35 ? yum(0, 0.35, v) : 1 - yum(0.35, 1, v)) * yum(0.7, 1, a);
+    k.bd += (78 + 4 * dal(t * 0.21)) * y * a;
+    k.bz += (34 + 6 * q) * y * a;
+    k.by += (24 - 9 * q) * a;
+    k.bas += (9 - 8 * q) * a;
+    k.yt += 1.2 * y * a;
+    k.c += 4 * q * a;
+    k.ku += (8 + 6 * q) * a;
+    k.kd += 14 * dal(t * 0.6) * a;
+  },
   // sağılırken: yana açık durur, geviş getirir, arada dönüp bakar, kuyruğunu sallar
   sagil: (k, u, z, t, h) => {
     const s = t / max(u, 1e-4),
@@ -1001,6 +1112,27 @@ export const HAREKET = {
     k.be -= 3 * dal(t * 1.5 + 0.2) * a;
     k.kd += 12 * dal(t * 1.5) * z;
   },
+  // esner: kanatlarını iki yana açıp geriye gerer, boynunu uzatır, gagasını yavaşça açıp kapar
+  esne: (k, u, z, t) => {
+    const a = yum(0, 0.3, u) * yum(1, 0.74, u),
+      g = yum(0.24, 0.42, u) * yum(0.74, 0.6, u);
+    k.kn += (64 + 3 * dal(t * 1.6)) * a;
+    k.be -= 6 * a;
+    k.by -= 16 * a;
+    k.bas -= 8 * g;
+    k.c += 24 * g;
+    k.go += 0.85 * g;
+    k.kd += 16 * dal(t * 2.6) * yum(0.72, 0.8, u) * yum(1, 0.92, u);
+  },
+  // başını hızlı hızlı iki yana sallar (gagasındaki damlayı atar gibi)
+  basSilk: (k, u, z, t) => {
+    const a = ara(u, 0, 0, 0.15, 1, 0.45, 0.8, 0.8, 0);
+    k.bd += 17 * dal(t * 4.4) * a;
+    k.bx += 15 * dal(t * 4.4 - 0.12) * a;
+    k.by += 7 * a;
+    k.go += 0.5 * a;
+    k.kn += 5 * a;
+  },
   dans: (k, u, z, t) => {
     const s = dal(t * 1.05);
     k.rz += 10 * s * z;
@@ -1027,6 +1159,7 @@ export const HAREKET = {
     const a = ara(u, 0, 0, 0.4, 1, 0.55, 1, 1, 0) * (h.alK ?? 1);
     indir(k, h, a, 0);
     k.b0 += 8 * a;
+    k.bas -= 28 * a; // burnu yere sürtmesin: çenesi topa düz gelir
     k.ei += 6 * a;
     k.y -= 0.07 * a;
     k.c += (h.tasi ? 0 : 34) * yum(0.12, 0.36, u) * yum(0.62, 0.5, u);
@@ -1045,6 +1178,25 @@ export const HAREKET = {
     k.by -= 5 * a;
     k.kd += 26 * dal(t * 2.3) * z;
     k.ku += 6 * a;
+  },
+  // oyuna çağırır: göğsünü birden yere indirir, kıçı havada kuyruk sallar, iki yana kıpırdanır
+  reverans: (k, u, z, t, h) => {
+    const s = t / max(u, 1e-4),
+      a = yum(0, 0.32, t) * yum(0, 0.38, s - t),
+      f = yum(0.35, 0.6, t) * yum(0.3, 0.5, s - t),
+      v = dal(t * 1.25);
+    k.sk = max(k.sk, a);
+    k.ei += 15 * a;
+    k.y -= (0.115 - 0.01 * abs(dal(t * 1.25 + 0.25)) * f) * a;
+    k.gz -= 0.13 * a;
+    for (const i of [0, 1]) k.a[i][2] += 0.17 * a;
+    k.by -= 24 * a;
+    k.bd += 13 * v * f;
+    k.bx += 9 * dal(t * 1.25 + 0.2) * f;
+    k.yt += 2.5 * v * f;
+    k.ku -= 8 * a;
+    k.kk += 22 * a;
+    k.kd += 34 * dal(t * 3.1) * a;
   },
   // yatarken çenesini ön patilerinin üstüne koyar, gözleriyle çevreyi izler
   cenePati: (k, u, z, t, h) => {
@@ -1165,7 +1317,7 @@ export const HAREKET = {
     k.bd -= 26 * e * y;
     k.bx -= 14 * e * y;
     k.ku += 22 * e;
-    for (const j of [2, 3]) ((k.a[j][2] -= 0.75 * yum(0.15, 0.55, v) * yum(1, 0.75, v)), (k.a[j][1] += 0.2 * e), (k.a[j][0] -= 0.35 * e * y));
+    for (const j of [2, 3]) ((k.a[j][2] -= 0.75 * yum(0.08, 0.5, v) * yum(1, 0.58, v)), (k.a[j][1] += 0.2 * e), (k.a[j][0] -= 0.35 * e * y));
     for (const j of [0, 1]) ((k.a[j][1] += 0.12 * e), (k.a[j][2] -= 0.12 * e));
   },
   kaz: (k, u, z, t, h) => {
@@ -1810,6 +1962,7 @@ export class Hayvan {
         this.ekKapak.push(g);
       }
     }
+    if (id === "zurafa") this.dilYap();
     this.kati = this.ag
       .filter((g) => !g.isSkinnedMesh)
       .map((g) => {
@@ -1985,6 +2138,8 @@ export class Hayvan {
       kd: 0,
       kk: 0,
       go: 0, // göz kısma 0..1
+      dl: 0, // zürafanın dili: 0 içeride, 1 burnuna uzanır; dx yana kayması
+      dx: 0,
       y: 0,
       ei: 0,
       yt: 0,
@@ -2115,7 +2270,10 @@ export class Hayvan {
         k.kd += 16 * dal(t * 1.6) * this.izS;
       }
       this.tasiS = yakla(this.tasiS || 0, this.tasi ? 1 : 0, 14, dt); // ağzında top
-      k.c += this.soluma(dt) * (1 - this.agizY) * (1 - this.tasiS) + 30 * this.tasiS;
+      this.tasiK = yakla(this.tasiK || 0, this.tasi ? 1 : 0, 4, dt);
+      k.sk = max(k.sk, this.tasiK);
+      this.isS = yakla(this.isS || 0, this.har.length || abs(this.bakY) > 1 ? 1 : 0, 3, dt);
+      k.c += this.soluma(dt) * (1 - this.agizY) * (1 - this.tasiS) + (this.tasiC || 27) * this.tasiS;
     }
     if (!this.cene) {
       k.bas -= 7 * this.agizY;
@@ -2220,7 +2378,7 @@ export class Hayvan {
         return hypot(dx, dz) + abs(sar(this.yon - b.yw)) * H * 0.25;
       };
     // yerinde dönerken adımlar kısalır: bacak gerilmez, ayak uzağa atılmaz
-    const donPay = a.donK ? min(1, (abs(this.wy) * this.govdeBoy * 0.95) / max(0.05, hiz)) : 0,
+    const donPay = a.donK || a.donAdim ? min(1, (abs(this.wy) * this.govdeBoy * 0.95) / max(0.05, hiz)) : 0,
       L0 = H * (sekiyor ? 2.5 : (0.85 + 1.15 * min(1, Fr)) * (1 - 0.42 * donPay) * (a.adim ?? 1)),
       f = max(sekiyor ? 1.7 : (a.agir ? 0.5 : 0.62) / sqrt(max(0.3, H)), hiz / L0),
       duty = sekiyor ? 0.3 : (a.agir ? 0.7 : 0.64) - 0.2 * this.kos;
@@ -2244,8 +2402,10 @@ export class Hayvan {
           b.kap = 0;
           b.pt = yw * 24 * D * yum(0.7, 1, ph / duty) * min(1, Fr * 3);
         } else {
-          const sw = (ph - duty) / (1 - duty);
+          let sw = (ph - duty) / (1 - duty);
           if (!b.hav) {
+            if (sekiyor && sw > 0.7) return; // adımın sonunda kalkmaz
+            b.s0 = sekiyor && sw > 0.15 ? sw : 0; // yarıda başlayan adım yerinden başlar, ayak ışınlanmaz
             if (!calis || (Fr <= 0.02 && hata(b) < H * 0.05)) {
               b.pt = yakla(b.pt, 0, 12, dt);
               return;
@@ -2254,6 +2414,7 @@ export class Hayvan {
             b.k0 = [b.x, b.z, b.yw];
             b.p0 = b.pt;
           }
+          sw = (sw - b.s0) / (1 - b.s0);
           const T1 = (((1 - sw) * (1 - duty)) / f + (0.5 * duty) / f) * yum(0.004, 0.05, Fr),
             yy = this.yon + this.wy * T1,
             o = (this.wy * T1) / 2,
@@ -2358,7 +2519,8 @@ export class Hayvan {
           this.ana.timeScale =
             this.suz || this.har.some((q) => q.ad === "suzul" || q.ad === "dalis") ? min(1, d < 0.004 ? 0 : d * 7) : (this.kanatHiz ?? 1);
       }
-      this.sakinle(dt, max(k.sk, us));
+      // köpeğin oturuşu ve yatışı klipten gelir; ayaktayken iş yaparken klipteki baş eğme karışmaz
+      this.sakinle(dt, this.id === "kopek" ? max(k.sk, this.isS) * (1 - this.yatS) * (1 - this.oturS) : max(k.sk, us));
     }
     for (const c of this.K[0].parent.children) c.updateMatrixWorld(true);
     this.kemikle();
@@ -2420,6 +2582,7 @@ export class Hayvan {
     // göz: arada kırpılır, uyurken kapanır
     if ((this.kirp -= dt) < -0.17) this.kirp = Math.random() < 0.15 ? 0.12 : 2 + 4 * Math.random();
     const gz = (this.goz = max(this.kirp < 0 ? sin((PI * -this.kirp) / 0.17) ** 0.7 : 0, min(1, k.go), yum(0.45, 0.9, us)));
+    this.gozKapat?.(gz);
     for (const q of this.kapak) {
       const p = v1.setFromMatrixPosition(this.M[q.g]);
       m1.makeRotationAxis(q.ax, q.aci * D * gz);
@@ -2427,6 +2590,7 @@ export class Hayvan {
       m1.setPosition(v2);
       Dl[q.p].multiplyMatrices(Dl[this.bas], m1);
     }
+    if (this.dil) this.dilKur(k.dl, k.dx);
     for (const g of this.ekKapak) {
       g.visible = gz > 0.02;
       g.yerel.copy(g.y0).multiply(m1.makeRotationZ(-g.yan * (0.35 + 1.0 * gz)));
@@ -2823,6 +2987,68 @@ export class Hayvan {
     T2[3].set(p.x + yn * 0.03, b.by, z + sqrt(max(0, l(2) ** 2 - (b.by - y) ** 2)));
     hd.lerp(T2[3], w);
   }
+  // zürafanın uzun koyu dili: ağzının içinden çıkar, üst dudağının önünden burnuna kıvrılır. yalnız yalanırken görünür
+  dilYap() {
+    const N = 14,
+      R = 8,
+      G = new T.BufferGeometry(),
+      I = [],
+      g = new T.Mesh(G, new T.MeshStandardMaterial({ color: "#5b4350", roughness: 0.4 }));
+    G.setAttribute("position", new T.BufferAttribute(new Float32Array((N + 1) * R * 3), 3));
+    for (let i = 0; i < N; i++)
+      for (let j = 0; j < R; j++) {
+        const a = i * R + j,
+          b = i * R + ((j + 1) % R);
+        I.push(a, b, a + R, b, b + R, a + R);
+      }
+    G.setIndex(I);
+    // yanından görünen yol (yükseklik, ileri): boğaz, dudak, burun
+    this.dilYol = new T.CatmullRomCurve3(
+      [
+        [1.462, 0.8],
+        [1.457, 0.87],
+        [1.452, 0.915],
+        [1.4545, 0.936],
+        [1.468, 0.941],
+        [1.486, 0.929],
+        [1.503, 0.911],
+      ].map(([y, z]) => V(0, y, z)),
+    );
+    g.name = "dil";
+    g.frustumCulled = false;
+    g.visible = false;
+    g.ustKemik = this.P[this.bas].kem;
+    g.yerel = this.M[g.ustKemik].clone().invert();
+    this.dil = g;
+    this.govde.add(g);
+    this.ag.push(g);
+  }
+  dilKur(e, x) {
+    const g = this.dil,
+      P = g.geometry.attributes.position,
+      N = 14,
+      R = 8,
+      p = (this.w3 ||= V()),
+      t = (this.w4 ||= V());
+    g.visible = e > 0.03;
+    if (!g.visible) return;
+    const uc = 0.4 + 0.6 * e; // yolun ne kadarını kaplar
+    for (let i = 0; i <= N; i++) {
+      const u = i / N,
+        q = uc * u,
+        w = 0.014 * sqrt(max(0, 1 - u ** 5)) * (1 - 0.25 * u) + 1e-5,
+        on = yum(0.45, 1, q);
+      this.dilYol.getPoint(q, p);
+      this.dilYol.getTangent(q, t);
+      for (let j = 0; j < R; j++) {
+        const a = (j / R) * TAU,
+          y = 0.42 * w * sin(a) + 0.25 * w * cos(a) ** 2; // ortası oluklu
+        P.setXYZ(i * R + j, w * cos(a) + x * on, p.y + y * t.z, p.z - y * t.y - abs(x) * 0.55 * on);
+      }
+    }
+    P.needsUpdate = true;
+    g.geometry.computeVertexNormals();
+  }
   // geyiğin boynuzları modelde boyna bağlıydı: başa bağlanır, baş eğilince kopmaz
   boynuzBagla() {
     const q = this.ag[0],
@@ -2843,20 +3069,31 @@ export class Hayvan {
     this.byn = [];
     const dip = [V(), V()],
       aday = [];
+    // boynuz ayrı parçadır: birbirine bağlı üçgen kümelerinden bütünü başın tepesinden yüksekte kalanlar
+    const U = Array.from({ length: n }, (_, i) => i),
+      kok = (i) => {
+        while (U[i] !== i) i = U[i] = U[U[i]];
+        return i;
+      },
+      alt = new Float32Array(n).fill(9),
+      ust = new Float32Array(n).fill(-9),
+      wx = new Float32Array(n);
+    for (let t = 0; t < G.index.count; t += 3) for (const k of [1, 2]) U[kok(G.index.getX(t))] = kok(G.index.getX(t + k));
     for (let i = 0; i < n; i++) {
       for (let k = 0; k < 4; k++) ((J[i * 4 + k] = al(J0, i, k)), (W[i * 4 + k] = al(W0, i, k)));
       w.fromBufferAttribute(p, i);
       w.toArray(pf, i * 3);
       w.applyMatrix4(M);
-      if (w.y < 0.9) continue;
-      let en = 0;
-      for (let k = 1; k < 4; k++) if (W[i * 4 + k] > W[i * 4 + en]) en = k;
-      // boynuz noktalarının boyun ağırlığı hep 0.53'tür; kafatası ve kulağınki değişir
-      if (J[i * 4 + en] !== ni || abs(W[i * 4 + en] - 0.53) > 0.009 || (w.y < 0.94 && w.z > 0.473)) continue;
+      wx[i] = w.x;
+      const c = kok(i);
+      alt[c] = min(alt[c], w.y);
+      ust[c] = max(ust[c], w.y);
+    }
+    for (let i = 0; i < n; i++) {
+      if (alt[kok(i)] < 0.905 || ust[kok(i)] < 0.92) continue;
       J.set([ni, hi, 0, 0], i * 4);
       W.set([0, 1, 0, 0], i * 4);
-      const y = w.x > -0.035 ? 1 : 0;
-      aday.push([i, V().fromArray(pf, i * 3), y, 1]);
+      aday.push([i, V().fromArray(pf, i * 3), wx[i] > -0.035 ? 1 : 0, 1]);
     }
     // boynuz modelde kulağın arkasından çıkıyordu: alnın üstüne, kulağın önüne alınır
     const ile = V(0, -0.012, 0.04).applyMatrix3(new T.Matrix3().setFromMatrix4(I));
@@ -2981,11 +3218,12 @@ export class Hayvan {
         for (const k in L) if (+k !== bi) t += L[k];
         for (const k in L) if (+k !== bi) y[k] = (L[k] / (t || 1)) * (1 - h);
         const s = v.x > ort ? 0 : 1,
-          e = yum(0.045, 0.075, abs(v.x - ort)) * yum(0.855, 0.885, v.y) * yum(0.54, 0.505, v.z);
+          e = yum(0.045, 0.075, abs(v.x - ort)) * yum(0.855, 0.885, v.y) * yum(0.54, 0.505, v.z - (s ? 0 : 0.02)); // modelde sol kulak biraz öndedir
         y[bi] = (t ? h : 1) * (1 - e);
         if (e) y[kul[s]] = (t ? h : 1) * e;
         return y;
       });
+      this.yirtikKapat(0.33, 0.63);
     } else {
       // boyun: omuzdan başa kavisli dört kemik
       const N = [
@@ -3047,6 +3285,49 @@ export class Hayvan {
         return y;
       });
     }
+  }
+  // butta ve karında parçaların kenarları birbirine değmeden biter, kemikleri de ayrıdır: bacak açılınca aradan beyazlık görünürdü.
+  // y0 ile y1 arasındaki noktaların kemik payları yakın komşularıyla yumuşatılır, iki kenar birlikte oynar
+  yirtikKapat(y0, y1, r = 0.012) {
+    const N = [],
+      ku = this.kuyruk.slice(1).map((i) => this.P[i].kem),
+      kova = new Map(),
+      k = (v, a = 0, b = 0, c = 0) => `${floor(v.x / r) + a},${floor(v.y / r) + b},${floor(v.z / r) + c}`;
+    this.deriYaz((v, L, g, i) => {
+      if (v.y < y0 || v.y > y1) return null;
+      const q = { v: v.clone(), L: { ...L }, i, g },
+        p = ku.reduce((a, b) => a + (L[b] || 0), 0);
+      // kuyruğun kendisi dışarıda kalır; buttaki noktalar kuyrukla sallanmaz
+      if (abs(v.x + 0.03) < 0.03 && v.z < -0.24 && p > 0.15) return null;
+      if (p > 0 && p < 0.9) for (const b of ku) delete q.L[b];
+      N.push(q);
+      kova.has(k(v)) ? kova.get(k(v)).push(q) : kova.set(k(v), [q]);
+      return null;
+    });
+    for (const q of N) {
+      q.K = [];
+      for (let a = -1; a < 2; a++)
+        for (let b = -1; b < 2; b++)
+          for (let c = -1; c < 2; c++)
+            for (const e of kova.get(k(q.v, a, b, c)) || []) {
+              const d = e.v.distanceTo(q.v) / r;
+              if (d < 1) q.K.push([e, (1 - d * d) ** 2]);
+            }
+    }
+    for (let n = 0; n < 5; n++) {
+      for (const q of N) {
+        q.Y = {};
+        let t = 0;
+        for (const [e, w] of q.K) {
+          for (const b in e.L) q.Y[b] = (q.Y[b] || 0) + e.L[b] * w;
+        }
+        t = Object.values(q.Y).reduce((a, b) => a + b, 0);
+        for (const b in q.Y) q.Y[b] /= t;
+      }
+      for (const q of N) q.L = q.Y;
+    }
+    const S = new Map(N.map((q) => [q.g.id + ":" + q.i, q.L]));
+    this.deriYaz((v, L, g, i) => S.get(g.id + ":" + i) || null);
   }
   // yavruda boynuz küçüktür: 0 yok, 1 tam boy
   boynuz(g) {

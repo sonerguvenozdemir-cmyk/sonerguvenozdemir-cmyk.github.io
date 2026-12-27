@@ -103,6 +103,7 @@ export class Yasam {
     sayi("uyanikSon", 0, 0, Infinity);
     this.uyuyor = !!this.uyuyor;
     if (this.uykuSon != null) sayi("uykuSon", 0, 0, Infinity);
+    if (this.sonGor != null) sayi("sonGor", an, 1, Infinity);
     if (this.cicek != null) sayi("cicek", 0);
     if (this.ortu != null && !Number.isInteger(this.ortu)) delete this.ortu;
     if (!nesne(this.dolu)) this.dolu = {};
@@ -172,6 +173,7 @@ export class Yasam {
       this.dogum -= f;
       this.uyanikSon = max(0, this.uyanikSon - f);
       if (this.uykuSon) this.uykuSon -= f;
+      if (this.sonGor) this.sonGor = max(1, this.sonGor - f);
       this.son = an;
       return this;
     }
@@ -206,7 +208,16 @@ export class Yasam {
       this.buyu((h / (GUN * 24)) * (0.45 + 0.75 * bakim));
     }
     this.son = an;
+    if (!uzakta) this.sonGor = an; // çocuk en son şimdi yanındaydı
     return this;
+  }
+  // çocuk kaç saattir uğramadı
+  ayri(an = Date.now()) {
+    return this.sonGor ? max(0, (an - this.sonGor) / SAAT) : 0;
+  }
+  // yeterince sevilince çocuğu tanır: kapıda karşılar, kendiliğinden yanına gelir
+  tanir() {
+    return this.sevgi >= 0.3;
   }
   buyu(d) {
     const e = this.evre();

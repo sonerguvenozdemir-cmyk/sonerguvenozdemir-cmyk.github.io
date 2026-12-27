@@ -2,7 +2,7 @@
 // Telefon odayı ölçebiliyorsa (WebXR) zemin, masa ve duvar gerçek uzaklığıyla kullanılır; ölçemiyorsa kamera görüntüsü ve yön algılayıcısıyla yerleşir.
 import * as T from "three";
 import { yum, yakla, ara } from "./hayvan.js";
-import { GOR, TON, TON_U } from "./gorunum.js";
+import { GOR, TON, TON_U, losCiz, YUZEY, YUZEY_V, YUZEY_VK, YUZEY_R, YUZEY_P } from "./gorunum.js";
 import { Harita, Izci, zeminGor, zeminSer, kenarBul } from "./harita.js";
 const { sin, cos, abs, min, max, PI, hypot, atan2 } = Math,
   D = PI / 180,
@@ -60,20 +60,37 @@ const SEVINC = {
 export function odaya(m, oda) {
   const u = m.userData;
   if (!u.oda) ((u.oda = 1), (u.on0 = m.onBeforeCompile), (u.ad0 = m.customProgramCacheKey));
-  const ton = m.isMeshStandardMaterial;
+  const ton = m.isMeshStandardMaterial,
+    duz = m.isMeshBasicMaterial,
+    esya = ton && !u.hayvan && !m.transparent;
+  m.forceSinglePass = true; // iki yüzlü saydam malzeme her karede üç kez shader arıyordu
   m.defines = { ...m.defines, ODA: 1 };
   m.onBeforeCompile = (s, r) => {
     u.on0.call(m, s, r);
     Object.assign(s.uniforms, oda, ton ? TON_U : null);
+    if (duz && !u.los) ((s.uniforms.los = GOR.los), (s.fragmentShader = losCiz(s.fragmentShader)));
     s.vertexShader = s.vertexShader
       .replace("void main() {", "varying float uzak;\nvoid main() {")
       .replace("#include <project_vertex>", "#include <project_vertex>\nuzak=-mvPosition.z;");
+    if (esya) {
+      s.vertexShader = YUZEY_V + s.vertexShader.replace("#include <begin_vertex>", YUZEY_VK);
+      s.fragmentShader = YUZEY + s.fragmentShader.replace("#include <color_fragment>", YUZEY_R).replace("#include <roughnessmap_fragment>", YUZEY_P);
+    }
     s.fragmentShader = s.fragmentShader
       .replace("void main() {", DERINLIK + "\n" + (ton ? TON : "") + "void main() {")
+      .replace(
+        "#include <lights_fragment_end>",
+        ton ? "#ifdef USE_ENVMAP\nradiance*=los;iblIrradiance*=los;\n#endif\n#include <lights_fragment_end>" : "",
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        (ton ? "{float e=1.-saturate(dot(normal,normalize(vViewPosition)));outgoingLight+=kenar*e*e*e" + (esya ? "*.35" : "") + ";}\n" : "") +
+          "#include <opaque_fragment>",
+      )
       .replace("#include <dithering_fragment>", ton ? "gl_FragColor.rgb=tonla(gl_FragColor.rgb);" : "")
       .replace(/}\s*$/, "float od=onde();if(od<.02)discard;" + (m.transparent ? "gl_FragColor.a*=od;" : "gl_FragColor*=od;") + "}");
   };
-  m.customProgramCacheKey = () => "oda" + m.transparent + (ton ? u.ad0.call(m) : "");
+  m.customProgramCacheKey = () => "oda" + m.transparent + (esya ? "esya" : "") + (ton ? u.ad0.call(m) : u.los ? "los" : "");
   m.needsUpdate = true;
   return m;
 }
@@ -136,7 +153,7 @@ class Isik {
     const H = this.hedef,
       t = (r + g + b) / 3 || 1,
       y = 0.5; // duvar ve eşya rengi ışık sanılmasın diye yarı yarıya
-    H.guc = max(0.13, min(1.15, 0.85 * (l / 120) ** 1.36)); // görüntüdeki parlaklık eğrisi: loş odada hayvan da gerçekten loş
+    H.guc = max(0.17, min(1.15, 0.85 * (l / 120) ** 1.36)); // görüntüdeki parlaklık eğrisi: loş odada hayvan da gerçekten loş
     H.gren = 0.007 + 0.03 * yum(95, 25, l);
     H.renk.setRGB(...[r, g, b].map((v) => max(0.72, min(1.25, 1 + (v / t - 1) * y))));
     if (yon) H.yon = yon;
@@ -145,22 +162,33 @@ class Isik {
     const H = this.hedef,
       k = 0.04;
     const ge = this.gece || 0; // uzaktan bakışta oda gece kararır, ay ışığı mavidir
-    this.guc += (H.guc * (1 - 0.5 * ge) - this.guc) * k;
+    this.guc += (max(0.17, H.guc * (1 - 0.5 * ge)) - this.guc) * k;
     this.renk.lerp((this.hr ||= new T.Color()).copy(H.renk).lerp((this.ay ||= new T.Color(0.74, 0.86, 1.22)), 0.8 * ge), k);
+    // karanlıkta yandan gelen ışık küçük bir gece lambasıdır: sıcak ve yumuşak; çevre serin kalır
+    const lam = (this.lam = max(ge, yum(0.45, 0.2, this.guc) * 0.75));
     this.kure.color.set("#fffdf8").multiply(this.renk);
     this.kure.groundColor.set("#a59a8a").multiply(this.renk);
     this.kure.intensity = 2.1 * this.guc;
-    this.g.color.set("#fff4e2").multiply(this.renk);
-    this.g.intensity = 2.3 * this.guc ** 1.15;
+    this.g.color
+      .set("#fff4e2")
+      .multiply(this.renk)
+      .lerp((this.lamR ||= new T.Color(1.15, 0.7, 0.36)), 0.8 * lam);
+    this.g.intensity = 2.3 * this.guc ** (1.15 - 0.27 * lam);
     this.gren = yakla(this.gren || 0, H.gren || 0, 1, k);
   }
   // malzemelerin ortak değerleri: her çizimden önce yazılır, çünkü karttaki hayvanlar da aynı değerleri kullanır
   yaz() {
     GOR.isik.value.copy(this.renk).multiplyScalar(min(1.1, this.guc ** 0.8));
     if (this.yon) GOR.yon.value.copy(this.yon);
+    GOR.los.value.copy(this.renk).multiplyScalar(min(1, 0.2 + 0.85 * this.guc));
+    GOR.kenar.value
+      .setRGB(0.055, 0.06, 0.078)
+      .multiply(this.renk)
+      .multiplyScalar((this.lam || 0) ** 1.5 * 0.85);
     GOR.gren.value = this.gren || 0;
     GOR.an.value = (GOR.an.value + 0.1373) % 1;
-    GOR.tuyA.value = this.tuy ?? 1;
+    GOR.tuyA.value = yakla(GOR.tuyA.value, this.tuy ?? 1, 2.5, 0.016); // basamak inerken tüy deseni bir anda silinmez
+    if (GOR.tuyA.value < 0.01) GOR.tuyA.value = 0;
     GOR.kabuk = this.kabuk ?? 2;
   }
   // tabanların yere değdiği yer: ayak kalkınca karartısı açılır
@@ -250,6 +278,7 @@ export class Canli {
     this.kok = new T.Group();
     this.kok.add(h3.kok);
     for (const g of h3.ag) {
+      g.material.userData.hayvan = 1;
       odaya(g.material, oda);
       g.castShadow = true;
     }
@@ -272,7 +301,7 @@ export class Canli {
     this.dal = 0;
     this.yat = 0;
     this.hiz0 = this.ucus ? 1.25 : h3.a.sek ? 0.52 : h3.a.klipli ? 0.22 : 0.155 * Math.sqrt(9.8 * this.H);
-    this.don0 = this.ucus ? 1.7 : h3.a.klipli || h3.a.sek ? 2.4 : (1.05 * (h3.a.donK ?? 1)) / Math.sqrt(max(0.3, this.H));
+    this.don0 = this.ucus ? 1.7 : h3.a.klipli || h3.a.sek ? 2.4 : (1.05 * (h3.a.donK ?? h3.a.donAdim ?? 1)) / Math.sqrt(max(0.3, this.H));
   }
   basla(gen) {
     this.is = gen;
@@ -305,7 +334,7 @@ export class Canli {
       g += dt;
       this.donT = this.t;
       this.h3.hedefY = f;
-      this.w = yakla(this.w, Math.sign(f) * min(this.don0 * kat, abs(f) * 2.6), this.h3.a.donK ? 3.5 : 7, dt);
+      this.w = yakla(this.w, Math.sign(f) * min(this.don0 * kat, abs(f) * 2.6), this.h3.a.donK || this.h3.a.donAdim ? 3.5 : 7, dt);
       return abs(f) < 0.06 || g > 7;
     };
     yield (dt) => {
@@ -415,21 +444,67 @@ export class Canli {
     if (this.ev) this.ev.y += e;
     this.zeminDegisti?.();
   }
+  // ölçemeyen telefonda eşyanın boyu bilinmez: kuş yalnız görülen boş zeminin üstünde, sığan en geniş çemberde uçar
+  ucCember() {
+    const H = this.cevre.harita?.();
+    if (!H || this.cevre.kip?.() !== "video") return null;
+    if (this.cemb && this.t - this.cembT < 2) return this.cemb;
+    this.cembT = this.t;
+    const y = this.yer,
+      k = this.cevre.goz(),
+      ac = (x, z, R) => {
+        if (hypot(x - k.x, z - k.z) < R + 0.9 || H.kapali(x, z, 0.3)) return false;
+        if (R > 0.6 && H.kapali(x, z, R)) return false;
+        for (let i = 0; i < 12; i++) {
+          const X = x + sin((i * TAU) / 12) * R,
+            Z = z + cos((i * TAU) / 12) * R;
+          if (H.bak(X, Z) !== 0 || H.kapali(X, Z, 0.32)) return false;
+        }
+        return true;
+      };
+    // eski çember hâlâ açıksa ondan ayrılmaz
+    const e = this.cemb;
+    if (e && !e.y && e.yx === y.x && e.yz === y.z && ac(e.x, e.z, e.R)) return e;
+    for (const R of [1, 0.85, 0.7, 0.55, 0.42])
+      for (const [m, n] of [
+        [0, 1],
+        [0.3, 6],
+        [0.6, 8],
+        [0.9, 10],
+      ])
+        for (let i = 0; i < n; i++) {
+          const x = y.x + m * sin((i * TAU) / n),
+            z = y.z + m * cos((i * TAU) / n);
+          if (ac(x, z, R)) return (this.cemb = { x, z, R, y: 0, yx: y.x, yz: y.z });
+        }
+    // yer dar: koltuk ve masa boyunun üstünde, küçük bir çemberde
+    return (this.cemb = { x: y.x, z: y.z, R: 0.35, y: 0.5 });
+  }
   // havada bir noktaya yumuşak yol alır
   *uc(x, y, z, kat = 1, son = 0.22) {
     let g = 0;
+    const c = this.ucCember();
+    if (c) {
+      const a = x - c.x,
+        b = z - c.z,
+        u = max(1, hypot(a, b) / c.R);
+      x = c.x + a / u;
+      z = c.z + b / u;
+      y = min(1.35, y + c.y);
+      kat = min(kat, max(0.55, c.R * 0.95));
+    }
     yield (dt) => {
       {
         const k = this.cevre.goz(),
           a = x - k.x,
           c = z - k.z,
           u = hypot(a, c);
-        if (u < 1.5) {
+        if (u < 1.5 && !this.cemb) {
           x = k.x + (a / (u || 1)) * 1.5;
           z = k.z + (c / (u || 1)) * 1.5;
         }
       }
-      if (this.cevre.kisit) [x, z] = this.cevre.kisit(this, x, z);
+      if (this.cevre.kisit && !this.cemb) [x, z] = this.cevre.kisit(this, x, z);
       const dx = x - this.pos.x,
         dz = z - this.pos.z,
         u = hypot(dx, dz),
@@ -481,6 +556,14 @@ export class Canli {
       if (this.cevre.kisit) [this.pos.x, this.pos.z] = this.cevre.kisit(this, this.pos.x, this.pos.z);
       this.yon = d + PI + s * 0.9;
       this.v = this.hiz0;
+      const c = this.ucCember();
+      if (c) {
+        this.pos.x = c.x + sin(d) * c.R;
+        this.pos.z = c.z + cos(d) * c.R;
+        this.yon = d + (s * PI) / 2;
+        this.v = this.hiz0 * max(0.55, c.R * 0.95);
+        this.yuk += c.y * 0.5;
+      }
       yield* this.tur_(1, s);
     } else {
       // bakılan yere yandan yürüyerek gelir
@@ -508,12 +591,14 @@ export class Canli {
       b0 = atan2(this.pos.x - y.x, this.pos.z - y.z),
       n = 6 * kac;
     for (let i = 1; i <= n; i++) {
-      const a = b0 + (s * i * TAU) / 6;
+      const c = this.ucCember(),
+        a = c ? atan2(this.pos.x - c.x, this.pos.z - c.z) + s * 0.95 : b0 + (s * i * TAU) / 6;
       if (i === 3) {
         this.cevre.cal(this);
       }
       if (i === 4 && Math.random() < 0.5) this.h3.oyna("suzul", 2.2);
-      yield* this.uc(y.x + sin(a) * r, 0.72 + 0.22 * sin(i * 1.4), y.z + cos(a) * r);
+      if (c) yield* this.uc(c.x + sin(a) * c.R, 0.8 + 0.16 * sin(i * 1.4), c.z + cos(a) * c.R);
+      else yield* this.uc(y.x + sin(a) * r, 0.72 + 0.22 * sin(i * 1.4), y.z + cos(a) * r);
     }
   }
   *yuruyus(kat = 1, yol = null) {
@@ -795,6 +880,7 @@ export class Kamera {
       g.mapSize.set(k.golge, k.golge);
       g.map?.dispose();
       g.map = null;
+      this.golgeYeni = 1;
     }
     this.hizT = this.hizN = this.hizY = 0;
     if (this.r && !this.xr) this.boyla?.();
@@ -820,6 +906,90 @@ export class Kamera {
     } catch {
       return false;
     }
+  }
+  /* -- ısınma ve temizlik: shader takılması ve bellek artışı -- */
+  // derlenmiş shader'lar elde tutulur: son kullanan eşya kalkınca silinip yeniden derlenmesi takılma yapar
+  programTut() {
+    for (const p of this.r.info?.programs || [])
+      if (!p.tut) {
+        p.tut = 1;
+        p.usedTimes++;
+      }
+  }
+  // hayvan ve eşyalar daha görünmeden (yer aranırken) shader'ları derlenir, dokuları karta yüklenir
+  async isit(c) {
+    const r = this.r;
+    if (!r?.compileAsync) return;
+    const E = c.isitma?.(),
+      s = this.s;
+    let rt = null;
+    try {
+      if (E) c.kok.add(E);
+      const b = r.compileAsync(c.kok, this.kam, s);
+      r.compile(s, this.kam);
+      this.programTut();
+      await b;
+      if (this.bekleyen !== c || c.kok.parent) return;
+      // ekranın dışında küçük bir çizim: gölge shader'ları, dokular, su yansıması
+      rt = new T.WebGLRenderTarget(4, 4);
+      rt.isXRRenderTarget = true; // ekranla aynı shader kullanılsın
+      rt.texture.colorSpace = r.outputColorSpace;
+      const L = [],
+        x = r.xr.enabled,
+        g = c.kok.visible,
+        o = r.getRenderTarget(),
+        a = r.shadowMap.autoUpdate;
+      c.kok.traverse((m) => {
+        if (m.frustumCulled) (L.push(m), (m.frustumCulled = false));
+      });
+      s.add(c.kok);
+      c.kok.visible = r.shadowMap.autoUpdate = true;
+      r.xr.enabled = false;
+      r.setRenderTarget(rt);
+      try {
+        r.render(s, this.kam);
+      } finally {
+        r.setRenderTarget(o);
+        r.xr.enabled = x;
+        r.shadowMap.autoUpdate = a;
+        c.kok.visible = g;
+        s.remove(c.kok);
+        for (const m of L) m.frustumCulled = true;
+      }
+      this.programTut();
+    } catch {
+      // ısınma olmazsa ilk karede derlenir
+    } finally {
+      rt?.dispose();
+      if (E) {
+        E.removeFromParent();
+        this.supur(E);
+      }
+    }
+  }
+  // sahneden kalkan eşyaların çizim belleği geri verilir; aynı eşya yeniden gelirse kendiliğinden yeniden yüklenir
+  supur(tek) {
+    const eski = this.gorulmus || new Map(),
+      yeni = new Map(),
+      bak = (x) => {
+        if (x.geometry) yeni.set(x.geometry, 1);
+        if (x.isInstancedMesh) yeni.set(x, 1);
+        for (const m of [x.material].flat())
+          if (m) {
+            yeni.set(m, 1);
+            for (const d of ["map", "normalMap", "alphaMap"]) if (m[d]) yeni.set(m[d], 1);
+          }
+      };
+    if (tek) {
+      tek.traverse(bak);
+      for (const o of yeni.keys()) o.dispose();
+      return;
+    }
+    this.s.traverse(bak);
+    this.bekleyen?.kok.traverse(bak);
+    for (const o of eski.keys()) if (!yeni.has(o)) o.dispose();
+    this.gorulmus = yeni;
+    this.programTut();
   }
   cizici() {
     if (this.r) return this.r;
@@ -996,6 +1166,9 @@ export class Kamera {
   }
   // uygulama arkaya alınınca kamera gerçekten kapanır; oda açık kalır
   uyu() {
+    // parmak eşyanın üstündeyken arkaya alındı: eşya elden bırakılır, dönünce dokunma kilitli kalmaz
+    if (this.tutulan?.tas) this.canli?.birakti?.(this.tutulan.ad);
+    this.parmak = this.tutulan = null;
     if (this.acik && !this.xr && !this.resimde) this.akis?.getTracks().forEach((t) => t.stop());
   }
   // uygulama arkadan dönünce ya da görüntü kopunca kamera yeniden bağlanır; hayvan yerinde kalır
@@ -1010,7 +1183,8 @@ export class Kamera {
     this.uyaniyor = true;
     try {
       const a = await navigator.mediaDevices.getUserMedia(KAMERA_IST);
-      if (!this.acik || this.xr || this.resimde) {
+      // beklerken kapatıldı ya da uygulama yine arkaya alındı: kamera arkada açık kalmaz, dönünce yeniden bağlanır
+      if (!this.acik || this.xr || this.resimde || document.hidden) {
         a.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -1173,7 +1347,8 @@ export class Kamera {
       }
       return [x, z];
     };
-    this.bekleyen = yap ? yap(h, h3, this.oda, ev) : new Canli(h, h3, this.oda, ev);
+    const c = (this.bekleyen = yap ? yap(h, h3, this.oda, ev) : new Canli(h, h3, this.oda, ev));
+    this.isit(c);
     this.dur = 0;
     if (this.xr) this.soz("ara");
   }
@@ -1497,8 +1672,14 @@ export class Kamera {
     const G = this.r.shadowMap,
       ara = KALITE[this.kalite].ara;
     G.autoUpdate = ara < 2;
-    if (ara > 1 && (this.golgeN = ((this.golgeN || 0) + 1) % ara) === 0) G.needsUpdate = true;
+    // gölge haritası yeni boyuyla kurulduğu karede hemen çizilir, yoksa gölge bir an kaybolur
+    if (ara > 1 && ((this.golgeN = ((this.golgeN || 0) + 1) % ara) === 0 || this.golgeYeni)) G.needsUpdate = true;
+    this.golgeYeni = 0;
     this.r.render(this.s, this.kam);
+    if ((this.supT = (this.supT || 0) + dt) > 4) {
+      this.supT = 0;
+      this.supur();
+    }
     if (this.fotoIste) {
       const f = this.fotoIste;
       this.fotoIste = null;
@@ -2149,6 +2330,7 @@ export class Kamera {
     this.canli?.at();
     this.bekleyen?.at();
     this.canli = this.bekleyen = null;
+    if (this.r) this.supur();
     this.yerSec = this.konAra = null;
     this.isinlar = [];
     this.duvar = [];

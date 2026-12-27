@@ -159,6 +159,12 @@ export const kartalSinif = (Evcil) =>
         this.agizY = max(0, y * this.olc - 0.01);
         this.agizZ = z * this.olc;
         this.dz = 0.17 * this.olc;
+        // ayak parmağının en öndeki noktası
+        this.parmakZ = 0;
+        h.K.forEach((b, i) => {
+          if (/Toe/.test(b.name)) this.parmakZ = max(this.parmakZ, p.setFromMatrixPosition(h.M[i]).z * this.olc);
+        });
+        this.parmakZ += 0.035 * this.olc; // tırnak
         u.hemen();
         for (let i = 0; i < 40; i++) h.guncelle(1 / 60);
       }
@@ -460,7 +466,8 @@ export const kartalSinif = (Evcil) =>
         this.tunekte = q;
         this.golgeY = q.esya ? 0 : q.y;
         this.golgeDar = q.ince;
-        yield* this.bekle(0.5);
+        // kanatları kapanmadan odaya döner, sonra toplar
+        yield* this.bekle(0.12);
         if (!q.esya) yield* this.cevril(q.yon);
         else if (ihtimal(0.8)) yield* this.cevril(this.bakis() + zar(-0.5, 0.5));
         this.olay("kondu");
@@ -756,7 +763,7 @@ export const kartalSinif = (Evcil) =>
       const tur = c.kap;
       for (let n = 0; n < 3 && c.kap === tur && c.kap.kalan > 0.02 && (c.tok < 0.97 || n < 1); n++) {
         // kaptan bir balık alır
-        yield* this.yanas(e, this.agizZ + e.r * 0.25, "kap");
+        yield* this.yanas(e, this.kapUz(e, 0.25), "kap");
         this.oynat("durt", 1.3);
         yield* this.bekle(0.62);
         const pay = min(0.34, c.kap.kalan),
@@ -768,6 +775,7 @@ export const kartalSinif = (Evcil) =>
         e.kalan(c.kap.kalan);
         yield* this.bekle(0.6);
         // boş yere döner, yere bırakır, ayağıyla tutar
+        this.kul = null; // dönerken gövdesi kabın üstüne gelmesin
         const y = atan2(e.p.x - this.pos.x, e.p.z - this.pos.z) + (ihtimal(0.5) ? 1 : -1) * 2.1;
         yield* super.don(y, 1.4);
         this.oynat("durt", 1.2);
@@ -815,6 +823,10 @@ export const kartalSinif = (Evcil) =>
       yield* this.oyna("temizle", 2.6);
       yield* this.sevin(ihtimal(0.6));
     }
+    // kabın önünde duracağı uzaklık: pençesi kenarın dışında, gagası içinde kalır
+    kapUz(e, k, z = this.agizZ) {
+      return max(z + e.r * k, min(z + e.r * 0.72, this.parmakZ + e.r + 0.012));
+    }
     balikYeri() {
       return V(this.pos.x + sin(this.yon) * 0.095 * this.olc, this.ev.y + 0.001, this.pos.z + cos(this.yon) * 0.095 * this.olc);
     }
@@ -822,7 +834,7 @@ export const kartalSinif = (Evcil) =>
       const e = this.esyalar.su,
         c = this.can;
       if (!e || c.sukap <= 0) return;
-      yield* this.yanas(e, this.agizZ + e.r * 0.15, "su");
+      yield* this.yanas(e, this.kapUz(e, 0.15, 0.185 * this.olc), "su");
       for (let n = 0; n < 2 && c.sukap > 0 && (c.su < 0.97 || n < 1); n++) {
         const s = 5.2;
         this.oynat("ic", s);
@@ -858,7 +870,7 @@ export const kartalSinif = (Evcil) =>
     }
     // tünekte oyalanır: bakınır, tüylerini düzeltir, silkinir, gerinir, seslenir
     *bosta() {
-      let a = sec(["bak", "bak", "temizle", "temizle", "silkin", "gerin", "basSalla", "bekle", "seslen", "bakis"]);
+      let a = sec(["bak", "bak", "temizle", "temizle", "silkin", "gerin", "tekKanat", "havalandir", "basSalla", "bekle", "seslen", "bakis"]);
       if (a === this.sonB) a = "bak";
       this.sonB = a;
       if (a === "bekle") yield* this.oyna("gozle", zar(3, 5));
@@ -868,7 +880,11 @@ export const kartalSinif = (Evcil) =>
         this.bak3();
         yield* this.bekle(2.2);
         this.h3.bakY = 0;
-      } else yield* this.oyna(a, { bak: zar(3, 4.2), temizle: zar(3.4, 5), silkin: 1.9, gerin: 3.2, basSalla: 1.7 }[a]);
+      } else
+        yield* this.oyna(
+          a,
+          { bak: zar(3, 4.2), temizle: zar(3.4, 5), silkin: 1.9, gerin: 3.2, tekKanat: zar(3.6, 4.4), havalandir: zar(5, 7), basSalla: 1.7 }[a],
+        );
       yield* this.bekle(zar(0.3, 1.1));
     }
     *uyu() {
@@ -961,20 +977,29 @@ export const kartalSinif = (Evcil) =>
       this.ugra = [[e.x + (e.x - k.x) * 0.02, e.z + (e.z - k.z) * 0.02]];
       yield* this.konYere(q);
       this.bak3();
-      this.kalp(3);
+      const tanir = this.can.tanir();
+      this.kalp(tanir ? 3 + Math.round(this.can.sevgi * 4) : 3);
       yield* this.ot();
+      if (tanir) {
+        this.olay("karsila", this.ayriydi);
+        yield* this.oyna("silkin", 2);
+      }
       this.h3.bakY = 0;
       yield* this.yasa();
+    }
+    // çocuğun yanına yerde yürümez: olduğu yerden ona döner, başını eğer
+    *yanima(kat, ses = true) {
+      yield* this.don(this.yandan(0.35));
+      this.bak3();
+      if (ses) this.cevre.cal(this);
+      yield* this.oyna("sevdir", 3);
+      this.h3.bakY = 0;
     }
     *yasa() {
       for (;;) {
         const c = this.can;
         if (this.ucuyor) yield* this.konYere(this.konak());
-        if (c.yeniEvre != null) {
-          c.yeniEvre = null;
-          yield* this.buyudu();
-          continue;
-        }
+        if (yield* this.anlar()) continue;
         if (c.uyuyor) {
           yield* this.uyu();
           continue;

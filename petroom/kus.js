@@ -826,6 +826,28 @@ export const KUS_HAREKET = {
     k.hy2 += 0.008 * a;
     k.yay += 0.6 * a;
   },
+  // bir kanadını yana ağır ağır açıp gerer, kuyruğunu yelpaze yapar; gövde ötekine yaslanır
+  tekKanat: (k, u, z, t, h) => {
+    const a = ara(u, 0, 0, 0.34, 1, 0.68, 1, 1, 0),
+      y = h.yan > 0 ? 1 : -1;
+    k[y > 0 ? "kl" : "kr"] += 0.97 * a;
+    k.yat += 6 * a * y;
+    k.pi -= 10 * a;
+    k.bd -= 16 * a * y;
+    k.yay += 0.7 * a;
+    k.kab += 0.15 * a;
+  },
+  // kanatlarını yarı açık tutup havalandırır, arada hafifçe titretir
+  havalandir: (k, u, z, t, h) => {
+    const a = ara(u, 0, 0, 0.16, 1, 0.84, 1, 1, 0),
+      w = 0.46 + 0.035 * dal(t * 0.45) + 0.02 * dal(t * 5) * yum(0.75, 0.95, dal(t * 0.31));
+    k.kr += w * a;
+    k.kl += w * a;
+    k.pi -= 8 * a;
+    k.yay += 0.45 * a;
+    k.kab += 0.3 * a;
+    k.bd += 20 * dal(Math.floor(t * 0.9) * 0.37) * a * h.yan;
+  },
   seslen: (k, u, z, t, h) => {
     // başını geriye atıp seslenir
     const a = ara(u, 0, 0, 0.12, 0.5, 0.24, -0.3, 0.4, 1, 0.82, 1, 1, 0);
@@ -890,7 +912,8 @@ export const KUS_HAREKET = {
     k.pi -= 44 * a * max(0.3, i);
     k.hy2 -= 0.04 * a * max(0, i);
     k.by += 38 * a * i;
-    k.bas += 34 * a * i;
+    k.bas += (i > 0 ? 14 : 34) * a * i;
+    k.hz2 += 0.035 * a * max(0, i); // kaba doğru uzanır
     k.kuy -= 12 * a;
   },
   durt: (k, u, z, t) => {

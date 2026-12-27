@@ -122,6 +122,7 @@ export const KUCUK = {
     e.p.x = s.ev.x + sin(a + 0.25 * y) * u;
     e.p.z = s.ev.z + cos(a + 0.25 * y) * u;
     e.b = 0.3;
+    e.al = 0;
     e.v.set(sin(b) * 1.15, 1.3, cos(b) * 1.15);
     e.serbest = true;
     s.h3.bakY = 0;
@@ -145,7 +146,7 @@ export const KUCUK = {
       const t0 = s.t;
       yield (dt) => {
         const u = (s.t - t0) / Math.sqrt(s.olc);
-        s.v = u > 0.27 && u < 0.73 ? v : 0;
+        s.v = u > 0.27 && u < 0.69 ? v : 0;
         return u >= 1.1;
       };
       s.v = 0;
@@ -297,11 +298,37 @@ export const KENDI = {
     yield* s.don(s.yandan(0.4), 1.5);
     s.bak3();
     s.cevre.cal(s);
-    yield* s.oyna("gerin", 1.6);
+    yield* s.oyna("reverans", 1.8);
     yield* s.oyna("sevincZip", 2.4);
     s.h3.bakY = 0;
   },
+  *oyunaCagir(s) {
+    // oyun reveransı: eğilir, fırlayıp dönüverir, yeniden eğilip bekler
+    yield* s.don(s.yandan(0.55), 1.6);
+    s.bak3();
+    yield* s.oyna("reverans", 2.1);
+    s.cevre.cal(s);
+    yield* s.oyna("sevincZip", 1.2);
+    s.h3.bakY = 0;
+    yield* s.don(s.yandan(-0.55), 1.9);
+    s.bak3();
+    yield* s.oyna("reverans", 2.8);
+    s.kalp(1);
+    yield* s.oyna("kuyruk", 1.6);
+    s.h3.bakY = 0;
+  },
   /* tavşan */
+  *dikilDinle(s) {
+    // bir ses duyar: donar, arka ayaklarına dikilip dinler, öbür yana dönüp bir daha dinler
+    const y = ihtimal(0.5) ? 1 : -1;
+    yield* s.oyna("kulak", 1.4);
+    s.h3.bakY = 26 * y;
+    yield* s.oyna("dikil", 3.6);
+    s.h3.bakY = 0;
+    yield* s.don(s.yon - 0.8 * y, 1.3);
+    yield* s.oyna("dikil", 3.2);
+    yield* s.oyna("kokla", 1.8);
+  },
   *kaz(s) {
     yield* s.oyna("kokla", 1.4);
     s.h3.oyna("kaz", 3.4);
@@ -356,6 +383,23 @@ export const KENDI = {
     yield* s.bekle(0.3);
   },
   /* penguen */
+  *bakim(s) {
+    // tüylerini düzeltir: bir yanı, başını silker, öbür yanı; sonunda bütün gövdesiyle silkelenir
+    yield* s.don(s.yandan(zar(0.4, 0.9)));
+    const y = ihtimal(0.5) ? 1 : -1;
+    for (const q of [y, -y]) {
+      s.h3.oyna("temizle", 4.2).yan = q;
+      yield* s.bekle(4.3);
+      yield* s.oyna("basSilk", 1.3);
+    }
+    yield* s.oyna("silk", 2.2);
+  },
+  *esne(s) {
+    yield* s.don(s.yandan(zar(0.3, 0.8)));
+    yield* s.oyna("esne", 3.4);
+    yield* s.bekle(0.3);
+    yield* s.oyna("basSilk", 1.3);
+  },
   *kaygan(s) {
     yield* KUCUK.kaygan(s);
   },
@@ -442,9 +486,9 @@ export const KENDI = {
 };
 // hangi hayvan neleri kendiliğinden yapar
 export const HEVES = {
-  kopek: ["oturBak", "gobek", "kuyrukKov", "topTasi", "sevincZip", "kasin", "uzan", "sesDuy", "izSur"],
-  tavsan: ["kaz", "yuzYika", "hopla", "minderde", "devril"],
-  penguen: ["kaygan", "dans", "balikYakala", "bagir", "pesinden"],
+  kopek: ["oturBak", "gobek", "kuyrukKov", "topTasi", "sevincZip", "kasin", "uzan", "sesDuy", "izSur", "oyunaCagir"],
+  tavsan: ["kaz", "yuzYika", "hopla", "minderde", "devril", "dikilDinle"],
+  penguen: ["kaygan", "dans", "balikYakala", "bagir", "pesinden", "bakim", "esne"],
 };
 
 function balikYap(b) {
