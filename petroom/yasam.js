@@ -34,8 +34,17 @@ export const OYUNCAK = {
   kartal: ["top", "havuz"],
   tavuk: ["top"],
 };
-// sepetten verilen ikramlar: süt ve yumurta köpeğin de hakkı
-export const IKRAM = { kopek: ["sut", "yumurta"] };
+// sepetten verilen ikramlar: süt ve yumurta köpeğin de hakkı; atın havucu, zürafanın elması öbür hayvanlara
+export const IKRAM = {
+  kopek: ["sut", "yumurta"],
+  inek: ["havuc"],
+  keci: ["havuc", "elma"],
+  geyik: ["havuc"],
+  koyun: ["elma"],
+  deve: ["elma"],
+};
+// sepetten yapılanlar: [ne, sepetten ne gider]; örtü yatağa serilir, kahvaltı çocuğa
+export const SEPET_IS = { ortu: ["yun"], kahvalti: ["yumurta", "sut", "elma", "bogurtlen", "hurma"] };
 const DOY = {
     sut: 0.25,
     yumurta: 0.3,
@@ -57,11 +66,15 @@ export const HUNER = {
   inek: [{ ad: "sut", urun: "sut", sure: 6 }],
   keci: [{ ad: "sut", urun: "sut", sure: 8 }],
   koyun: [{ ad: "yun", urun: "yun", sure: 30 }],
-  kartal: [{ ad: "kon" }, { ad: "ucus" }],
+  at: [{ ad: "araba" }],
+  kartal: [{ ad: "kon" }, { ad: "ucus" }, { ad: "dalis" }],
   tavuk: [{ ad: "yumurta", urun: "yumurta", sure: 8, evre: 1 }],
-  kopek: [{ ad: "pati" }],
+  kopek: [{ ad: "pati" }, { ad: "getir" }],
   tavsan: [{ ad: "hopla" }],
   fil: [{ ad: "sula" }],
+  zurafa: [{ ad: "kopar", urun: "elma", sure: 8 }],
+  geyik: [{ ad: "bogurtlen", urun: "bogurtlen", sure: 8 }],
+  deve: [{ ad: "hurma", urun: "hurma", sure: 10, evre: 1 }],
   penguen: [{ ad: "kaygan" }],
 };
 // bebekken başka modelle çizilenler ve bebekliği çabuk geçenler (civciv bir günde tüylenir)
@@ -75,7 +88,34 @@ const DUSUS = { tok: 1 / 9, su: 1 / 8, nese: 1 / 10, temiz: 1 / 40 };
 export class Yasam {
   constructor(d) {
     Object.assign(this, d);
-    this.dolu ??= {};
+    this.duzelt();
+  }
+  // eski sürümde ya da yarım yazılmış kayıt: eksik ve bozuk değer yerine sağlam bir başlangıç değeri konur
+  duzelt() {
+    const an = Date.now(),
+      sayi = (k, y, a = 0, b = 1) => {
+        this[k] = Number.isFinite(this[k]) ? min(b, max(a, this[k])) : y;
+      },
+      nesne = (x) => x && typeof x === "object" && !Array.isArray(x);
+    for (const [k, y] of Object.entries({ tok: 0.55, su: 0.6, nese: 0.7, enerji: 0.9, temiz: 1, sevgi: 0, buyume: 0, sukap: 0 })) sayi(k, y);
+    sayi("dogum", an, 1, Infinity);
+    sayi("son", an, 1, Infinity);
+    sayi("uyanikSon", 0, 0, Infinity);
+    this.uyuyor = !!this.uyuyor;
+    if (this.uykuSon != null) sayi("uykuSon", 0, 0, Infinity);
+    if (this.cicek != null) sayi("cicek", 0);
+    if (this.ortu != null && !Number.isInteger(this.ortu)) delete this.ortu;
+    if (!nesne(this.dolu)) this.dolu = {};
+    for (const k in this.dolu) if (!Number.isFinite(this.dolu[k])) delete this.dolu[k];
+    if (!nesne(this.gunluk)) this.gunluk = null;
+    const Y = YEMEK[this.id];
+    if (!Y) return;
+    if (!nesne(this.kap) || !Object.hasOwn(DOY, this.kap.tur)) this.kap = { tur: Y[0], kalan: 0 };
+    this.kap.kalan = Number.isFinite(this.kap.kalan) ? k01(this.kap.kalan) : 0;
+    this.oyuncak = [...new Set(Array.isArray(this.oyuncak) ? this.oyuncak : [])].filter((o) => OYUNCAK[this.id].includes(o));
+    if (!this.oyuncak.length) this.oyuncak = [OYUNCAK[this.id][0]];
+    if (!nesne(this.yer)) this.yer = {};
+    for (const k in this.yer) if (!Array.isArray(this.yer[k]) || this.yer[k].length < 2 || !this.yer[k].every(Number.isFinite)) delete this.yer[k];
   }
   static yeni(id, an = Date.now()) {
     return new Yasam({
@@ -127,6 +167,11 @@ export class Yasam {
   // an'a kadar ilerler; uzakta: kimse bakmıyorken kabındakini kendi yer
   ilerle(an = Date.now(), uzakta = true) {
     if (an < this.son) {
+      // telefonun saati geri alındı: bütün saatler birlikte kayar; hayvan küçülmez, uykuda da kalmaz
+      const f = this.son - an;
+      this.dogum -= f;
+      this.uyanikSon = max(0, this.uyanikSon - f);
+      if (this.uykuSon) this.uykuSon -= f;
       this.son = an;
       return this;
     }
@@ -180,7 +225,7 @@ export class Yasam {
     return 1 + 0.3 * (1 - this.buyume) ** 1.2;
   } // yavrunun başı gövdesine göre büyüktür
   gun(an = Date.now()) {
-    return floor((an - this.dogum) / (24 * SAAT)) + 1;
+    return max(0, floor((an - this.dogum) / (24 * SAAT))) + 1;
   }
   // hünerin evresi geldi mi
   yeter(q) {
@@ -240,6 +285,13 @@ export class Yasam {
     this.enerji = max(0.05, this.enerji - m * 0.12);
     this.sevgi = k01(this.sevgi + m * 0.05);
     this.buyu(m * 0.004);
+  }
+  // yünden örülen örtü yatağa serilir; her yenisi başka renk
+  ort() {
+    this.ortu = Number.isInteger(this.ortu) ? (this.ortu + 1) % 4 : 0;
+    this.not("ortu");
+    this.nese = k01(this.nese + 0.2);
+    this.sevgi = k01(this.sevgi + 0.03);
   }
   sev() {
     this.not("sev");

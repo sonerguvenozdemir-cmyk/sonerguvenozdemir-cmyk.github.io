@@ -28,6 +28,24 @@ function* acikYon(s, ist) {
   const q = yield* s.cevre.yokla(s, [a], d);
   return { yon: a, bos: min(d, q.bos) };
 }
+// eşyalara değmeden uzanacağı kadar boş en yakın yere geçer
+function* ferah(s, pay = 0.55) {
+  const L = Object.entries(s.esyalar).filter(([ad, e]) => e?.p && ad !== "top"),
+    bos = (x, z) => min(9, ...L.map(([ad, e]) => hypot(x - e.p.x, z - e.p.z) - (ad === "tunel" ? max(e.r, (e.l || 0) / 2) : e.r) - s.en * pay)),
+    X = s.pos.x,
+    Z = s.pos.z;
+  if (bos(X, Z) > 0) return;
+  const Q = [];
+  for (let i = 0; i < 40; i++) {
+    const a = i * 2.4,
+      u = s.alan() * 0.95 * sqrt((i + 0.5) / 40),
+      x = s.ev.x + sin(a) * u,
+      z = s.ev.z + cos(a) * u;
+    Q.push([x, z, hypot(x - X, z - Z) - 6 * min(0, bos(x, z))]);
+  }
+  Q.sort((p, q) => p[2] - q[2]);
+  yield* s.yol(Q[0][0], Q[0][1], 1);
+}
 function* otur(s) {
   s.h3.otur = 1;
   yield () => s.h3.oturS > 0.98;
@@ -86,6 +104,31 @@ export const KUCUK = {
     s.olay("durum");
     yield* s.kalk();
     yield* s.sevin(false);
+  },
+  /* köpek: çocuğun önünden top fırlar; koşup alır, geri getirip önüne bırakır, oturup yenisini bekler */
+  *getir(s) {
+    if (!s.can.oyuncak.includes("top")) s.can.oyuncak.push("top");
+    if (!s.esyalar.top) s.koyOyuncak("top");
+    const e = s.esyalar.top;
+    yield* s.don(s.yandan(0.25), 1.6);
+    s.bak3();
+    yield* s.oyna("kuyruk", 1);
+    const k = s.cevre.goz(),
+      a = atan2(k.x - s.ev.x, k.z - s.ev.z),
+      u = min(s.alan() * 0.92, max(0.2, hypot(k.x - s.ev.x, k.z - s.ev.z) - 0.35)),
+      y = ihtimal(0.5) ? 1 : -1,
+      b = a + PI + 0.5 * y; // köpeğin yanından odanın içine
+    e.git = null;
+    e.p.x = s.ev.x + sin(a + 0.25 * y) * u;
+    e.p.z = s.ev.z + cos(a + 0.25 * y) * u;
+    e.b = 0.3;
+    e.v.set(sin(b) * 1.15, 1.3, cos(b) * 1.15);
+    e.serbest = true;
+    s.h3.bakY = 0;
+    yield* s.bekle(0.35);
+    yield* s.topGetir();
+    s.can.oyna(0.12);
+    s.olay("durum");
   },
   /* tavşan: sevinçten havaya zıplayıp gövdesini burar */
   *hopla(s) {
@@ -167,6 +210,7 @@ export const KENDI = {
   },
   *gobek(s) {
     // sırtüstü döner, göbeğini sevdirir
+    yield* ferah(s);
     yield* s.don(s.yandan(1.25));
     s.h3.yatis = 1;
     yield () => s.h3.yatS > 0.99;
@@ -197,6 +241,55 @@ export const KENDI = {
     yield* s.oyna("kuyruk", 1.8);
     s.h3.bakY = 0;
   },
+  *kasin(s) {
+    yield* ferah(s);
+    yield* otur(s);
+    yield* s.oyna("kasin", zar(3, 4.2));
+    yield* s.bekle(0.4);
+    yield* s.kalk();
+    if (ihtimal(0.5)) yield* s.oyna("silkin", 1.8);
+  },
+  *uzan(s) {
+    // olduğu yere uzanır, çenesini patilerine koyup gözüyle izler; ses gelince başını kaldırır
+    yield* ferah(s);
+    yield* s.don(s.yandan(zar(0.3, 0.9)));
+    s.h3.yatis = 1;
+    yield () => s.h3.yatS > 0.99;
+    for (let i = 0; i < 2; i++) {
+      yield* s.oyna("cenePati", zar(6, 9));
+      s.bak3();
+      yield* s.oyna(ihtimal(0.5) ? "yan" : "kulak", zar(2, 2.8));
+      s.h3.bakY = 0;
+    }
+    yield* s.kalk();
+  },
+  *sesDuy(s) {
+    // bir ses duyar: donup kalır, kulak kesilir, sesten yana döner, başını yana eğer
+    const y = ihtimal(0.5) ? 1 : -1;
+    s.h3.bakY = 38 * y;
+    yield* s.oyna("dinle", 1.6);
+    s.h3.bakY = 0;
+    yield* s.don(s.yon + 0.9 * y, 1.5);
+    yield* s.oyna("dinle", 1.8);
+    yield* s.oyna("yan", 2.4);
+    if (ihtimal(0.4)) s.cevre.cal(s);
+    yield* s.oyna("kuyruk", 1.6);
+  },
+  *izSur(s) {
+    // burnu yerde koku izler: döne dolaşa yürür, bir yerde durup iyice koklar
+    s.h3.iz = 1;
+    yield* s.bekle(0.8);
+    for (let i = 0; i < 3; i++) {
+      const { yon, bos } = yield* acikYon(s, 0.7);
+      if (bos < 0.15) break;
+      yield* s.don(yon + zar(-0.3, 0.3), 0.8);
+      const u = min(bos, zar(0.35, 0.65));
+      yield* s.git(s.pos.x + sin(s.yon) * u, s.pos.z + cos(s.yon) * u, 0.55);
+      yield* s.bekle(zar(0.6, 1.4));
+    }
+    s.h3.iz = 0;
+    yield* s.oyna(ihtimal(0.5) ? "silkin" : "bak", 1.9);
+  },
   *topTasi(s) {
     if (s.esyalar.top) yield* s.topGetir();
   },
@@ -222,6 +315,19 @@ export const KENDI = {
       return s.t >= t1;
     };
     yield* s.oyna("kokla", 1.8);
+  },
+  *devril(s) {
+    // keyfi yerindeyse yatar ve yana devrilir
+    yield* ferah(s);
+    yield* s.don(s.yandan(zar(0.5, 1.1)));
+    s.h3.yatis = 1;
+    yield () => s.h3.yatS > 0.99;
+    yield* s.bekle(zar(0.6, 1.5));
+    const q = s.h3.oyna("devril", zar(7, 10));
+    q.yan = Math.sin(s.bakis() - s.yon) > 0 ? -1 : 1; // karnı kişiye bakar
+    yield* s.bekle(q.sure * sqrt(s.olc) + 0.2);
+    yield* s.kalk();
+    if (ihtimal(0.6)) yield* s.oyna("yuzYika", 4.5);
   },
   *yuzYika(s) {
     yield* s.don(s.yandan(zar(0.4, 1)));
@@ -252,6 +358,33 @@ export const KENDI = {
   /* penguen */
   *kaygan(s) {
     yield* KUCUK.kaygan(s);
+  },
+  *bagir(s) {
+    // gagasını göğe kaldırıp kanatlarını açarak seslenir, sonra selam verir
+    yield* s.don(s.yandan(0.5), 1.3);
+    s.bak3();
+    s.oynat("bagir", 7.5);
+    yield* s.bekle(1.5);
+    s.h3.bakY = 0;
+    s.cevre.cal(s);
+    yield* s.bekle(6.2);
+    s.bak3();
+    yield* s.oyna("basSalla", 1.8);
+    s.h3.bakY = 0;
+  },
+  *pesinden(s) {
+    // paytak paytak çocuğa doğru yürür, önünde durup başını iki yana yatırır
+    const k = s.bakis(),
+      q = yield* s.cevre.yokla(s, [k], 0.8);
+    if (q.bos > 0.25) {
+      const u = min(0.7, q.bos);
+      yield* s.yol(s.pos.x + sin(k) * u, s.pos.z + cos(k) * u, 1.1);
+    }
+    yield* s.don(s.yandan(0.15), 1.2);
+    s.bak3();
+    yield* s.oyna("yan", 2.8);
+    if (ihtimal(0.5)) yield* s.oyna("kanatCirp", 1.8);
+    s.h3.bakY = 0;
   },
   *dans(s) {
     yield* s.don(s.yandan(0.3), 1.4);
@@ -309,9 +442,9 @@ export const KENDI = {
 };
 // hangi hayvan neleri kendiliğinden yapar
 export const HEVES = {
-  kopek: ["oturBak", "gobek", "kuyrukKov", "topTasi", "sevincZip"],
-  tavsan: ["kaz", "yuzYika", "hopla", "minderde", "yuzYika"],
-  penguen: ["kaygan", "dans", "balikYakala", "balikYakala"],
+  kopek: ["oturBak", "gobek", "kuyrukKov", "topTasi", "sevincZip", "kasin", "uzan", "sesDuy", "izSur"],
+  tavsan: ["kaz", "yuzYika", "hopla", "minderde", "devril"],
+  penguen: ["kaygan", "dans", "balikYakala", "bagir", "pesinden"],
 };
 
 function balikYap(b) {

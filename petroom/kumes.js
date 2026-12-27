@@ -205,7 +205,7 @@ export function* tozBanyosu(s) {
   yield* s.oyna("esele", 2.4);
   s.h3.yatis = 1;
   yield* s.bekle(2.1);
-  s.h3.oyna("tozban", 7);
+  s.oynat("tozban", 7);
   const t0 = s.t;
   let y = 0;
   yield (dt) => {
@@ -227,9 +227,49 @@ export function* tozBanyosu(s) {
   yield* s.kalk();
   yield* s.oyna("silkin", 2.2);
 }
+// civciv kısa kısa koşuşturur, arada kanat çırpıp zıplar, cıvıldar
+export function* kosustur(s) {
+  const n = 2 + Math.floor(zar(0, 2.9)),
+    e = s.ev;
+  let a = s.yon;
+  for (let i = 0; i < n; i++) {
+    a += zar(0.7, 1.9) * (i % 2 ? 1 : -1);
+    const u = zar(0.3, 0.62);
+    let x = s.pos.x + sin(a) * u,
+      z = s.pos.z + cos(a) * u;
+    // evinden uzaklaştıysa geriye koşar
+    if (hypot(x - e.x, z - e.z) > 0.75) {
+      a = atan2(e.x - s.pos.x, e.z - s.pos.z) + zar(-0.4, 0.4);
+      x = s.pos.x + sin(a) * u;
+      z = s.pos.z + cos(a) * u;
+    }
+    if (s.cevre.kisit2) [x, z] = s.cevre.kisit2(x, z, s.gen * 0.7 + 0.05);
+    for (const q of s.engeller()) {
+      const d = hypot(x - q.x, z - q.z) || 0.01;
+      if (d < q.r + 0.05) {
+        x = q.x + ((x - q.x) / d) * (q.r + 0.09);
+        z = q.z + ((z - q.z) / d) * (q.r + 0.09);
+      }
+    }
+    yield* s.yol(x, z, zar(1.9, 2.5));
+    if (Math.random() < 0.4) yield* s.oyna("zipla", 0.8);
+    else yield* s.bekle(zar(0.15, 0.5));
+  }
+  yield* s.don(s.yandan(0.5), 1.5);
+  s.bak3();
+  s.cevre.cal(s);
+  yield* s.oyna("kanatCirp", 1.5);
+  s.h3.bakY = 0;
+}
 // kendi hâlindeyken tavuğa özgü işler; bir şey yaptıysa true
 export function* kendiHali(s) {
   const c = s.can;
+  if (c.evre() < 1) {
+    if (s.t < (s.kosSon ?? 5)) return false;
+    s.kosSon = s.t + zar(11, 20);
+    yield* kosustur(s);
+    return true;
+  }
   if (!c.yuvada && c.evre() >= 1 && c.hazir("yumurta") && s.t > (s.yumSon ?? 14)) {
     s.yumSon = s.t + 60;
     yield* yumurtla(s);

@@ -30,6 +30,7 @@ export function paketle(ad, can, resim = "") {
       c.uyuyor ? 1 : 0,
       c.oyuncak.map((o) => OYUNCAK[c.id].indexOf(o)).join(""),
       Object.entries(c.yer).map(([k, v]) => [k, ...v.map(yuz)]),
+      c.ortu ?? -1,
     ];
   const m = /^data:image\/(webp|jpeg);base64,(.+)$/.exec(resim);
   return (
@@ -68,6 +69,7 @@ export function paketAc(t, an = Date.now()) {
             can.yer[ad] = [sayi(x / 1000, -5, 5, 0), sayi(z / 1000, -5, 5, 0), sayi(y / 1000, 0.25, 2.4, 1), sayi(a / 1000, -7, 7, 0), ince ? 1 : 0];
         } else if (["kap", "su", "yatak", "top", "havuz", "basamak", "tunel", "tunek"].includes(ad) && Number.isFinite(x) && Number.isFinite(z))
           can.yer[ad] = [sayi(x / 1000, -3, 3, 0), sayi(z / 1000, -3, 3, 0)];
+    if ([0, 1, 2, 3].includes(d[17])) can.ortu = d[17];
     const resim =
       r && /^[wj][\w-]+$/.test(r) ? `data:image/${r[0] === "w" ? "webp" : "jpeg"};base64,${r.slice(1).replace(/-/g, "+").replace(/_/g, "/")}` : "";
     return {

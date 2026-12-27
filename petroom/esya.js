@@ -258,8 +258,9 @@ const YIYECEK = {
     return {
       kok: topla(t, a),
       kalan: (k) => {
-        a.count = ceil(760 * min(1, 0.45 + k));
-        a.scale.y = 0.24 + 0.76 * k;
+        // yendikçe seyrekleşir; boyu ancak bitmeye yakın kısalır, ağız havada kalmaz
+        a.count = ceil(760 * min(1, 0.3 + 0.75 * k));
+        a.scale.y = 0.24 + 0.46 * min(1, k / 0.12) + 0.3 * k;
       },
     };
   },

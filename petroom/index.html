@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>PetRoom</title>
     <meta
-      name="description"
+      name="claude:search"
       content="PetRoom: evin odalarında yaşayan üç boyutlu hayvanlar. Küçük çocuklar için dokunmalı sayfa: 13 sakin hayvan (köpek, inek, at, koyun, keçi, tavuk, tavşan, geyik, fil, deve, zürafa, penguen, kartal). Hepsi her yanı modellenmiş gerçek üç boyutlu iskeletli modeldir; dokununca kendi gerçek kaydını çalar, yürür, döner, başını eğer; parmakla sürükleyince her yanından bakılır. Kamera düğmesiyle seçilen hayvan telefonun kamerasında odaya konur. Odalarım bölümünde her odada bir hayvan yaşar: telefon odayı fotoğrafından tanır, hayvan orada yer, içer, oynar, uyur ve büyür. Kaynaklar ve lisanslar sayfanın sonunda."
     />
     <script type="importmap">
@@ -214,7 +214,7 @@
 
       .uyari {
         position: fixed;
-        z-index: 4;
+        z-index: 12;
         left: 0;
         right: 0;
         bottom: calc(20px + env(safe-area-inset-bottom));
@@ -340,15 +340,32 @@
         display: flex;
         gap: 8px;
         overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x proximity;
+        scroll-padding-inline: 12px;
         padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
         touch-action: pan-x;
         scrollbar-width: none;
+      }
+      /* şeridin devamı varsa kenarı solar */
+      .serit.sagda {
+        -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
+        mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
+      }
+      .serit.solda {
+        -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px);
+        mask-image: linear-gradient(90deg, transparent, #000 44px);
+      }
+      .serit.solda.sagda {
+        -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent);
+        mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent);
       }
       .serit::-webkit-scrollbar {
         display: none;
       }
       .serit button {
         flex: 0 0 68px;
+        scroll-snap-align: start;
         height: 68px;
         border-radius: 16px;
         background: var(--kart);
@@ -643,6 +660,101 @@
         font-size: 0.95rem;
         line-height: 25px;
         text-align: center;
+      }
+      .serit .yeniGeldi {
+        animation: cagir 0.45s ease-in-out 8 alternate;
+        box-shadow: 0 0 0 4px var(--sari);
+      }
+      /* okumadan anlasın: dokunulacak yeri gösteren el */
+      .el {
+        position: fixed;
+        z-index: 11;
+        left: 0;
+        top: 0;
+        width: 84px;
+        height: 84px;
+        margin: -8px 0 0 -30px;
+        pointer-events: none;
+        filter: drop-shadow(0 4px 4px rgba(20, 20, 10, 0.35));
+      }
+      .el svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        transform-origin: 36% 10%;
+        animation: dokun 1.1s ease-in-out infinite;
+      }
+      .el::before {
+        content: "";
+        position: absolute;
+        left: 30px;
+        top: 8px;
+        width: 64px;
+        height: 64px;
+        margin: -32px;
+        border-radius: 50%;
+        border: 5px solid var(--sari);
+        animation: halka 1.1s ease-out infinite;
+      }
+      @keyframes dokun {
+        0%,
+        100% {
+          transform: translateY(14px) rotate(-8deg);
+        }
+        45% {
+          transform: translateY(0) rotate(-8deg) scale(0.92);
+        }
+      }
+      @keyframes halka {
+        0%,
+        40% {
+          transform: scale(0.2);
+          opacity: 0;
+        }
+        50% {
+          opacity: 1;
+        }
+        100% {
+          transform: scale(1.15);
+          opacity: 0;
+        }
+      }
+      .liste > .odak.yeni:only-child {
+        animation: cagir 0.9s ease-in-out infinite alternate;
+      }
+      /* kahvaltı sofrası */
+      .sofra {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        width: 100%;
+      }
+      .sofra button {
+        flex: 1 1 26%;
+        min-width: 0;
+        max-width: 130px;
+        aspect-ratio: 1;
+        padding: 4px;
+        border-radius: 20px;
+        background: #e4f3fa;
+        transition:
+          transform 0.35s,
+          opacity 0.35s;
+      }
+      .sofra img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .sofra .yendi {
+        transform: scale(0.3);
+        opacity: 0;
+        pointer-events: none;
+      }
+      .soz .tus {
+        margin: 8px 0 0;
       }
       .bakimda .serit button {
         flex-basis: clamp(66px, calc((100vw - 12px) / 4.5 - 8px), 84px);
@@ -998,6 +1110,50 @@
           max-width: min(980px, 118vh);
         }
       }
+      /* telefon yatayken düğmeler yan yana: şeride binmez */
+      @media (orientation: landscape) and (max-height: 480px) {
+        .cik.payla {
+          top: calc(12px + env(safe-area-inset-top));
+          right: calc(82px + env(safe-area-inset-right));
+        }
+        .cik.payla.foto {
+          top: calc(12px + env(safe-area-inset-top));
+          right: calc(150px + env(safe-area-inset-right));
+        }
+        .cik.payla.gunl {
+          top: calc(12px + env(safe-area-inset-top));
+          right: calc(218px + env(safe-area-inset-right));
+        }
+        .cik,
+        .kapat {
+          right: calc(14px + env(safe-area-inset-right));
+        }
+        .serit,
+        .odalar {
+          padding-left: calc(12px + env(safe-area-inset-left));
+          padding-right: calc(12px + env(safe-area-inset-right));
+        }
+        .durum,
+        .yas,
+        .soz {
+          left: calc(14px + env(safe-area-inset-left));
+        }
+        .bakimda .serit button {
+          flex-basis: 76px;
+        }
+        .orta .geldi img {
+          width: min(38vh, 160px);
+        }
+        .pencere .resim {
+          max-height: 48vh;
+        }
+        .pencere ul {
+          grid-template-columns: 1fr 1fr;
+        }
+        .pencere {
+          width: min(100%, 560px);
+        }
+      }
       @media (prefers-reduced-motion: reduce) {
         *,
         *::before,
@@ -1283,9 +1439,30 @@
         document.addEventListener("visibilitychange", () => {
           if (document.hidden) {
             sustur();
-            odaKapat();
-            kaydet();
+            // oda açık kalır, kamera kapanır; dönünce hayvan bıraktığınız yerdedir. ölçen kamera arkada yaşayamaz: dönünce tek dokunuşla açılır
+            if (buOda && !oda.hidden && kamera?.acik && !kamera.xr) {
+              buOda.can.ilerle(Date.now(), false);
+              kaydet();
+              kamera.uyu();
+            } else {
+              const o = kamera?.xr ? buOda : null;
+              odaKapat();
+              donus = o;
+            }
+          } else if (buOda && !oda.hidden) {
+            buOda.can.ilerle();
+            kamera?.uyan();
+            durumCiz();
+          } else if (donus) {
+            const o = donus;
+            donus = null;
+            if (!oda.hidden) return;
+            ortuAc();
+            bulundu(o);
           }
+        });
+        addEventListener("pagehide", () => {
+          if (buOda) kaydet();
         });
 
         /* ---- üç boyut: tek çizici hepsini sırayla çizer, sonuç hayvanın kendi tuvaline kopyalanır ---- */
@@ -1594,6 +1771,8 @@
         let kip = "",
           gecis = false,
           buOda = null,
+          donus = null, // arkaya alınırken ölçen kamerada açık olan oda
+          acilis = 0, // her açılış ve kapanışta artar: geç kalan yükleme kapanmış ekranı açmaz
           bakSaat = 0; // kip: bul | tara | bakim
         let secim = false,
           kamera = null,
@@ -1640,6 +1819,18 @@
             dokunSoylendi++ < 2 ? soyle("Hayvana dokunun, bakın ne yapacak", 4500) : soyle("");
           },
           dar: () => soyle("Burası dar. Telefonu daha boş bir yere, zemine doğru çevirin"),
+          kayip: () => soyle("Telefonu yavaşça gezdirin, ışık açık olsun"),
+          dondu: () => soyle(""),
+          koptu: () => soyle(["Kamera koptu. ", tus("Yeniden aç", () => kamera.uyan())]),
+          yerYok: () =>
+            soyle([
+              "Yeri bulamadım. Işığı açın ya da ",
+              tus("Böyle gelsin", () => {
+                const o = buOda,
+                  h = odadaki;
+                duzAc(o, h);
+              }),
+            ]),
           uzak: () => {
             if (buOda)
               soyle([
@@ -1710,6 +1901,22 @@
         }
         for (const e of [serit, $("cik"), $("soz"), $("orta"), $("payla"), $("foto"), $("gunluk"), $("ortu")])
           e.addEventListener("beforexrselect", (x) => x.preventDefault());
+        // zemin ölçülemeyen odada ölçmeyen kamera açılır
+        async function duzAc(o, h) {
+          gecis = true;
+          kamera.kapat();
+          gecis = false;
+          const no = ++acilis;
+          soyle("Kamera açılıyor…");
+          try {
+            await kamera.ac(false);
+            if (no !== acilis || !kamera.acik) return;
+            if (o) yerlestir(o);
+            else if (h) odayaGetir(h);
+          } catch (e) {
+            if (no === acilis) kameraHata(e, o);
+          }
+        }
         async function kameraKur() {
           const { Kamera } = await kamYukle();
           return (kamera ||= new Kamera({
@@ -1723,6 +1930,9 @@
           }));
         }
         function ortuAc() {
+          acilis++;
+          donus = null;
+          geriEkle();
           secimAc(false);
           sustur();
           CANLI.clear();
@@ -1736,18 +1946,24 @@
           seritKur();
           soyle("Kamera açılıyor…");
           serit.querySelector(`[data-id="${h.id}"]`)?.scrollIntoView({ inline: "center", block: "nearest" });
+          const no = acilis;
           try {
             await kameraKur();
+            if (no !== acilis) return;
             await kamera.ac(xrVar);
+            if (no !== acilis || !kamera.acik) return;
             if (soz.textContent.startsWith("Kamera")) soyle("");
             await odayaGetir(h);
           } catch (e) {
-            kameraHata(e);
+            if (no === acilis) kameraHata(e);
           }
         }
-        function kameraHata(e) {
+        function kameraHata(e, o) {
           tani(e);
-          if (kamera) kamera.acik = false;
+          if (kamera) {
+            kamera.acik = false;
+            kamera.akisBirak();
+          }
           const p = document.createElement("a");
           p.href = ACIK_ADRES.replace("#kamera", kip ? "#odalar" : "#kamera");
           p.target = "_blank";
@@ -1765,9 +1981,22 @@
                   ? "Kamera izni verilmedi. Tarayıcının site ayarlarından kameraya izin verin."
                   : "Kamera açılamadı. Kapatıp bir daha deneyin.",
           );
+          // kamera yoksa da oynanır: hayvan odanın resminde yaşar
+          const L =
+            kip === "tara" && taslak
+              ? [tus("Kamerasız oyna", kamerasiz)]
+              : kip === "bul"
+                ? ODALAR.map((x) => tus(x.ad, () => uzaktan(x)))
+                : o
+                  ? [tus("Kamerasız oyna", () => uzaktan(o))]
+                  : [];
+          if (!L.length) return;
+          orta.replaceChildren(el("div", "tuslar", ...L));
+          orta.hidden = false;
         }
         function odaBitti() {
           if (gecis) return;
+          acilis++;
           if (buOda) {
             buOda.can.ilerle(Date.now(), false);
             kaydet();
@@ -1844,6 +2073,30 @@
         const ESYA_RESIM = {},
           esyaRes = (im) => ESYA_RESIM[im] || `e/${im}.webp`;
         const hayvanı = (id) => HAYVANLAR.find((h) => h.id === id);
+        // telefonun geri tuşu sayfadan çıkarmaz, üstteki ekranı kapatır
+        let sonHash = location.hash;
+        function geriEkle() {
+          try {
+            if (!history.state?.ev) history.pushState({ ev: 1 }, "");
+          } catch {}
+        }
+        addEventListener("popstate", () => {
+          // adresin # bölümü değiştiyse geri tuşu değildir
+          if (location.hash !== sonHash) {
+            sonHash = location.hash;
+            return;
+          }
+          if (!$("ortu").hidden) ortuKapat();
+          else if (!oda.hidden) {
+            odaKapat();
+            if (odalar.hidden) return;
+          } else if (!odalar.hidden) {
+            if (!taslak && !silinecek && !ic.querySelector(".onizle")) return odalarKapat();
+            silinecek = "";
+            odalarCiz();
+          } else return secimAc(false);
+          geriEkle();
+        });
 
         // saklama: yalnızca bu telefonda, tarayıcının kendi deposunda
         const depo = (kip, is) =>
@@ -1852,16 +2105,22 @@
             a.onupgradeneeded = () => a.result.createObjectStore("odalar", { keyPath: "id" });
             a.onerror = () => h(a.error);
             a.onsuccess = () => {
-              const t = a.result.transaction("odalar", kip),
-                q = is(t.objectStore("odalar"));
-              t.oncomplete = () => {
+              // burada fırlayan hata da bildirilir: yoksa bekleyen sonsuza dek bekler
+              try {
+                const t = a.result.transaction("odalar", kip),
+                  q = is(t.objectStore("odalar"));
+                t.oncomplete = () => {
+                  a.result.close();
+                  r(q?.result);
+                };
+                t.onerror = t.onabort = () => {
+                  a.result.close();
+                  h(t.error);
+                };
+              } catch (e) {
                 a.result.close();
-                r(q?.result);
-              };
-              t.onerror = t.onabort = () => {
-                a.result.close();
-                h(t.error);
-              };
+                h(e);
+              }
             };
           });
         async function odalariOku() {
@@ -1869,20 +2128,49 @@
           if (ODALAR) return;
           ODALAR = [];
           try {
+            // bozuk ya da tanınmayan bir kayıt ötekileri açılmaz yapmaz
             for (const o of await depo("readonly", (s) => s.getAll()))
-              ODALAR.push({ id: o.id, ad: o.ad, resim: o.resim, bakis: o.bakis.map(EV.ac), can: new EV.Yasam(o.can) });
+              try {
+                if (!hayvanı(o.can.id)) continue;
+                ODALAR.push({
+                  id: String(o.id),
+                  ad: String(o.ad || "Oda"),
+                  resim: typeof o.resim === "string" ? o.resim : "",
+                  bakis: (o.bakis || []).map(EV.ac),
+                  can: new EV.Yasam(o.can),
+                });
+              } catch (e) {
+                tani(e);
+              }
           } catch (e) {
             tani(e);
+            saklanamadi();
           }
           ODALAR.sort((a, b) => (a.id < b.id ? -1 : 1));
         }
         const saklanir = (o) => ({ id: o.id, ad: o.ad, resim: o.resim, bakis: o.bakis.map(EV.yaz), can: o.can.veri() });
+        // telefonda yer yoksa ya da tarayıcı saklamaya izin vermiyorsa bir kez söylenir; oyun sürer
+        let saklaSoylendi = false;
+        function saklanamadi() {
+          if (saklaSoylendi) return;
+          saklaSoylendi = true;
+          uyari.firstElementChild.textContent = "Bu telefonda saklanamıyor. Sayfa kapanınca hayvan gider.";
+          (oda.hidden ? document.body : oda).append(uyari);
+          uyari.hidden = false;
+          setTimeout(() => {
+            uyari.hidden = true;
+            document.body.append(uyari);
+          }, 8000);
+        }
         let kaydSaat = 0;
         let ornek = false; // örnek ekranlar (#tani) saklanmaz
         function kaydet(o = buOda) {
           clearTimeout(kaydSaat);
           if (ornek || !o || !EV || !ODALAR?.includes(o)) return Promise.resolve();
-          return depo("readwrite", (s) => s.put(saklanir(o))).catch(tani);
+          return depo("readwrite", (s) => s.put(saklanir(o))).catch((e) => {
+            tani(e);
+            saklanamadi();
+          });
         }
         const birazdanKaydet = () => {
           clearTimeout(kaydSaat);
@@ -2019,6 +2307,7 @@
           ODALAR.push(y);
           kaydet(y);
           history.replaceState(null, "", location.pathname + location.search);
+          sonHash = "";
           if (tarayacak) {
             taslak = { ad: n, oda: y };
             odaTara();
@@ -2049,6 +2338,7 @@
 
         /* oda kartları */
         async function odalarAc() {
+          geriEkle();
           secimAc(false);
           sustur();
           odalar.hidden = false;
@@ -2265,17 +2555,22 @@
           ortaKapat();
           soyle("Kamera açılıyor…");
           clearInterval(bakSaat);
+          const no = acilis;
           await kameraKur();
+          if (no !== acilis) return false;
           gecis = true;
           if (kamera.acik) kamera.kapat();
           gecis = false;
           try {
             await kamera.ac(false);
           } catch (e) {
+            if (no !== acilis) return false;
             if (e?.name !== "NotReadableError") throw e;
             await new Promise((r) => setTimeout(r, 900));
+            if (no !== acilis) return false;
             await kamera.ac(false);
           }
+          return no === acilis && kamera.acik;
         } // az önce kapanan kamera hemen açılmayabilir
 
         /* yeni odayı öğrenme: telefon gezdirilirken birbirinden farklı bakışlar saklanır */
@@ -2283,12 +2578,13 @@
           kip = "tara";
           const t = taslak;
           try {
-            await videoAc();
+            if (!(await videoAc())) return;
           } catch (e) {
             kameraHata(e);
             return;
           }
           if (kip !== "tara") return;
+          let teklif = false;
           const L = [],
             GEREK = 12;
           let foto = "",
@@ -2299,8 +2595,24 @@
             bilinen = ODALAR.some((o) => o.bakis.length) && !yine && !t.oda ? new EV.Taniyici(ODALAR) : null;
           soyle("Olduğunuz yerde yavaşça dönün, telefon odanın her yanını görsün");
           cember(0);
+          const bitir = () => {
+            clearInterval(bakSaat);
+            const o = t.oda || { id: String(Date.now()), ad: t.ad, can: EV.Yasam.yeni(t.hayvan) };
+            o.resim = foto || fotoAl();
+            o.bakis = L;
+            if (!t.oda) ODALAR.push(o);
+            kaydet(o);
+            navigator.storage?.persist?.().catch(() => {});
+            taslak = null;
+            bulundu(o);
+          };
           bakSaat = setInterval(() => {
             const b = bakisAl();
+            // düz duvarlı, çok küçük ya da loş oda: beklemek istemeyen böyle başlar
+            if (!teklif && kip === "tara" && Date.now() - basla > 22000) {
+              teklif = true;
+              orta.append(el("div", "tuslar", tus("Böyle başla", bitir)));
+            }
             if (!b || kip !== "tara") return;
             if (b.n < 90) {
               if (++bos === 4) soyle("Burası çok boş ya da karanlık. Telefonu eşyalara doğru çevirin");
@@ -2337,24 +2649,44 @@
               foto = fotoAl();
             }
             cember(L.length / GEREK);
-            if (L.length >= GEREK || (L.length >= 7 && an - basla > 40000)) {
-              clearInterval(bakSaat);
-              const o = t.oda || { id: String(Date.now()), ad: t.ad, can: EV.Yasam.yeni(t.hayvan) };
-              o.resim = foto;
-              o.bakis = L;
-              if (!t.oda) ODALAR.push(o);
-              kaydet(o);
-              navigator.storage?.persist?.().catch(() => {});
-              taslak = null;
-              bulundu(o);
-            }
+            if (L.length >= GEREK || (L.length >= 7 && an - basla > 40000)) bitir();
           }, 420);
+        }
+        // kamera açılamayan telefonda oda çizilmiş bir resimle başlar; sonra kameraya tanıtılabilir
+        function kamerasiz() {
+          const t = taslak;
+          if (!t) return;
+          const o = t.oda || { id: String(Date.now()), ad: t.ad, bakis: [], can: EV.Yasam.yeni(t.hayvan) };
+          o.resim ||= odaCiz();
+          if (!t.oda) ODALAR.push(o);
+          kaydet(o);
+          taslak = null;
+          uzaktan(o);
+        }
+        function odaCiz() {
+          const c = document.createElement("canvas");
+          c.width = 480;
+          c.height = 640;
+          const k = c.getContext("2d");
+          for (const [r, x, y, w, h] of [
+            ["#d9cdb8", 0, 0, 480, 420],
+            ["#a8794f", 0, 420, 480, 220],
+            ["#f3efe6", 60, 60, 150, 170],
+            ["#8fbdd6", 72, 72, 126, 146],
+            ["#56708c", 250, 270, 230, 190],
+            ["#6b86a5", 262, 220, 210, 90],
+            ["#c9563c", 0, 470, 330, 90],
+          ]) {
+            k.fillStyle = r;
+            k.fillRect(x, y, w, h);
+          }
+          return c.toDataURL("image/jpeg", 0.8);
         }
         /* odaya girince: bakılan yer saklı odalardan hangisi */
         async function odaBul() {
           kip = "bul";
           try {
-            await videoAc();
+            if (!(await videoAc())) return;
           } catch (e) {
             kameraHata(e);
             return;
@@ -2439,7 +2771,7 @@
                 yerlestir(o);
               } catch (e) {
                 gecis = false;
-                kameraHata(e);
+                kameraHata(e, o);
               }
             },
             { once: true },
@@ -2491,9 +2823,11 @@
           ortaKapat();
           soyle("Geliyor…");
           odaResmi(o);
-          oda.classList.toggle("yumusak", !!o.misafir || o.resim.length < 6000);
+          oda.classList.toggle("yumusak", !!o.misafir || (o.bakis.length > 0 && o.resim.length < 6000));
+          const no = acilis;
           try {
             await kameraKur();
+            if (no !== acilis) return; // yüklenirken kapatıldı ya da başka odaya dokunuldu
             if (kamera.acik) {
               gecis = true;
               kamera.kapat();
@@ -2501,7 +2835,7 @@
             }
             kamera.acResim();
             odaResmi.ver();
-            kamera.foto = o.resim ? resim(o.resim) : null; // dokunulan yerdeki kenar bu resimde aranır
+            kamera.odaFoto = o.resim ? resim(o.resim) : null; // dokunulan yerdeki kenar bu resimde aranır
             await yerlestir(o);
           } catch (e) {
             tani(e);
@@ -2556,7 +2890,7 @@
             );
           } catch (e) {
             tani(e);
-            if (buOda === o) soyle("Hayvan yüklenemedi. Kapatıp bir daha deneyin.");
+            if (buOda === o) soyle(["Hayvan yüklenemedi. ", tus("Yeniden dene", () => buOda === o && yerlestir(o))]);
           }
         }
         // kamera açıkken başka odaya geçilirse oradaki hayvan gelir
@@ -2610,6 +2944,8 @@
           sut: "Süt",
           yun: "Yün",
           yumurta: "Yumurta",
+          bogurtlen: "Böğürtlen",
+          hurma: "Hurma",
         };
         const HUNER_AD = {
           sut: "Süt sağ",
@@ -2617,26 +2953,36 @@
           yumurta: "Yumurta al",
           kon: "Yükseğe kon",
           ucus: "Uç",
+          dalis: "Topu getir",
           pati: "Pati ver",
+          getir: "Topu getir",
           hopla: "Zıpla",
           kaygan: "Karnında kay",
           sula: "Çiçekleri sula",
+          araba: "Arabayı çek",
+          kopar: "Elma topla",
+          bogurtlen: "Böğürtlen topla",
+          hurma: "Hurma getir",
         };
-        const IKRAM_AD = { sut: "Süt ver", yumurta: "Yumurta ver" };
+        const IKRAM_AD = { sut: "Süt ver", yumurta: "Yumurta ver", havuc: "Havuç ver", elma: "Elma ver" },
+          SEPET_AD = { ortu: "Yünden örtü ser", kahvalti: "Kahvaltı hazırla" },
+          SEPET_RESIM = { ortu: "battaniye", kahvalti: "kahvalti" };
         /* sepet: hayvanların verdikleri, bütün odalar için tek */
         const sepet = (() => {
           try {
-            return JSON.parse(localStorage.getItem("petroom-sepet")) || {};
+            const s = JSON.parse(localStorage.getItem("petroom-sepet")) || {};
+            return Object.fromEntries(["sut", "yun", "yumurta"].filter((k) => s[k] > 0).map((k) => [k, Math.min(999, Math.floor(s[k]))]));
           } catch {
             return {};
           }
         })();
         function sepeteKoy(ad, n = 1) {
           sepet[ad] = Math.max(0, (sepet[ad] || 0) + n);
-          if (ornek) return;
-          try {
-            localStorage.setItem("petroom-sepet", JSON.stringify(sepet));
-          } catch {}
+          if (!ornek)
+            try {
+              localStorage.setItem("petroom-sepet", JSON.stringify(sepet));
+            } catch {}
+          if (buOda && oda.classList.contains("bakimda")) seritYenile(n > 0);
         }
         const sepetCiz = () => {
           const L = Object.entries(sepet).filter(([, n]) => n > 0);
@@ -2647,6 +2993,193 @@
           return [k];
         };
         const nezaman = (h) => (h < 1 ? "Birazdan" : h < 20 ? `${Math.ceil(h)} saat sonra` : "Yarın");
+        function seritDoldur() {
+          const o = buOda,
+            id = o.can.id,
+            D = [
+              ...EV.YEMEK[id].map((a) => ["mama:" + a, a]),
+              ...(EV.IKRAM[id] || []).filter((a) => sepet[a] > 0).map((a) => ["ikram:" + a, a]),
+              ["su", "su"],
+              ...EV.OYUNCAK[id].map((a) => ["oyuncak:" + a, a]),
+              ...(EV.HUNER[id] || []).filter((q) => o.can.yeter(q)).map((q) => ["huner:" + q.ad, q.resim || q.ad]),
+              ...Object.keys(EV.SEPET_IS)
+                .filter((a) => EV.SEPET_IS[a].some((u) => sepet[u] > 0))
+                .map((a) => ["sepet:" + a, SEPET_RESIM[a]]),
+              ["firca", "firca"],
+              ["uyku", ""],
+            ];
+          serit.replaceChildren(
+            ...D.map(([is, im]) => {
+              const b = el("button", ""),
+                [tur, ad] = is.split(":"),
+                say = tur === "ikram" ? sepet[im] : ad === "ortu" ? sepet.yun : 0;
+              b.type = "button";
+              b.dataset.is = is;
+              if (im) {
+                b.append(resim(esyaRes(im)));
+                b.setAttribute("aria-label", { huner: HUNER_AD, ikram: IKRAM_AD, sepet: SEPET_AD }[tur]?.[ad] || ESYA_AD[im]);
+                if (say) b.append(el("span", "adet", String(say)));
+              } else {
+                b.innerHTML = AY;
+                b.setAttribute("aria-label", "Uyut ya da uyandır");
+              }
+              b.addEventListener("click", () => seritBas(is, tur, ad));
+              return b;
+            }),
+          );
+          seritKenar();
+        }
+        function seritBas(is, tur, ad) {
+          const c = kamera?.canli;
+          if (!c?.ver) return;
+          elBitti("dugme");
+          if (ad === "kahvalti") return kahvaltiKoy();
+          // sepetten bir tane eksilir; hayvan önceki ikramı bitirmeden yenisi gitmez
+          const u = tur === "ikram" ? ad : ad === "ortu" ? "yun" : "";
+          if (u && !(sepet[u] > 0)) return;
+          const oldu = c.ver(ad === "ortu" ? "ortu" : is);
+          if (u && oldu) sepeteKoy(u, -1);
+          durumCiz();
+        }
+        // sepet değişince düğmeler yenilenir; yeni gelen düğme görünür yere kayar
+        function seritYenile(geldi) {
+          const eski = new Set([...serit.children].map((b) => b.dataset.is)),
+            x = serit.scrollLeft;
+          seritDoldur();
+          serit.scrollLeft = x;
+          durumCiz();
+          const y = geldi && [...serit.children].filter((b) => !eski.has(b.dataset.is));
+          for (const b of y || []) b.classList.add("yeniGeldi");
+          if (y?.length) seritKay(y[0]);
+        }
+        let seritDok = 0; // parmak şeritteyken ya da az önceyken şerit kendiliğinden kaymaz
+        const seritKay = (b) => {
+          if (b && Date.now() - seritDok > 2500) b.scrollIntoView?.({ behavior: "smooth", inline: "center", block: "nearest" });
+        };
+        function seritKenar() {
+          const son = serit.scrollWidth - serit.clientWidth;
+          serit.classList.toggle("solda", serit.scrollLeft > 8);
+          serit.classList.toggle("sagda", serit.scrollLeft < son - 8);
+        }
+        serit.addEventListener(
+          "scroll",
+          () => {
+            seritDok = Math.max(seritDok, Date.now() - 1500);
+            seritKenar();
+          },
+          { passive: true },
+        );
+        serit.addEventListener("pointerdown", () => (seritDok = Date.now()), { passive: true });
+        addEventListener("resize", seritKenar);
+        /* kahvaltı: yumurta ve süt çocuğun sofrasına gelir; her dokunuşta biri biter */
+        function kahvaltiKoy() {
+          const bas = el("h2", "", "Kahvaltı hazır!"),
+            L = [["s_ekmek", "Ekmek"]];
+          if (sepet.yumurta > 0) L.unshift(["s_yumurta", "Yumurta", "yumurta"]);
+          if (sepet.sut > 0) L.push(["s_sut", "Süt", "sut"]);
+          // zürafanın, geyiğin ve devenin getirdiği meyveler de sofraya gelir
+          for (const u of ["elma", "bogurtlen", "hurma"]) if (sepet[u] > 0) L.push([u, ESYA_AD[u], u]);
+          const S = el(
+            "div",
+            "sofra",
+            ...L.map(([im, ad, urun]) => {
+              const b = el("button", "", resim(esyaRes(im)));
+              b.type = "button";
+              b.setAttribute("aria-label", ad);
+              b.addEventListener("click", () => {
+                if (b.classList.contains("yendi")) return;
+                b.classList.add("yendi");
+                if (urun) sepeteKoy(urun, -1);
+                if (S.querySelector("button:not(.yendi)")) return;
+                bas.textContent = "Afiyet olsun!";
+                buOda?.can.not("kahvalti");
+                birazdanKaydet();
+                setTimeout(() => {
+                  if (!S.isConnected) return;
+                  ortuKapat();
+                  kamera?.canli?.ver?.("sevin");
+                }, 1100);
+              });
+              return b;
+            }),
+          );
+          ortuKoy(bas, S);
+        }
+        /* okumadan anlasın: ilk seferde bir el nereye dokunulacağını gösterir */
+        const GOSTER = (() => {
+          try {
+            return JSON.parse(localStorage.getItem("petroom-el")) || {};
+          } catch {
+            return {};
+          }
+        })();
+        let elAn = "",
+          elSaat = 0;
+        const elim = el("div", "el");
+        elim.hidden = true;
+        elim.setAttribute("aria-hidden", "true");
+        elim.innerHTML =
+          '<svg viewBox="0 0 48 48"><path d="M14 5.500a3.600 3.600 0 0 1 7.200 0v15l1.600.300a3.300 3.300 0 0 1 5.900 1.200l.300.100a3.300 3.300 0 0 1 5.700 1.700 3.200 3.200 0 0 1 4.900 2.800v6.200c0 7-4.300 11.200-10.800 11.200h-3.400c-3.600 0-6-1.500-8-4.400L9.700 29.200c-2.300-3.500 1.500-6.300 4.300-3.500z" fill="#ffe0bd" stroke="#22301c" stroke-width="2.200" stroke-linejoin="round"/></svg>';
+        document.body.append(elim);
+        // yer(): [x, y] ekran noktası ya da null
+        function elGoster(ad, yer, bekle = 1800) {
+          clearInterval(elSaat);
+          elim.hidden = true;
+          elAn = "";
+          if (GOSTER[ad] || ornek) return;
+          elAn = ad;
+          (oda.hidden ? document.body : oda).append(elim); // ölçen kamerada yalnız odanın içi görünür
+          const t0 = Date.now();
+          elSaat = setInterval(() => {
+            const p = Date.now() - t0 > bekle && yer();
+            if (elAn !== ad) return;
+            elim.hidden = !p;
+            if (p) elim.style.transform = `translate(${Math.round(p[0])}px, ${Math.round(p[1])}px)`;
+          }, 120);
+        }
+        function elSakla() {
+          clearInterval(elSaat);
+          elAn = "";
+          elim.hidden = true;
+        }
+        function elBitti(ad) {
+          if (elAn === ad) elSakla();
+          if (GOSTER[ad]) return;
+          GOSTER[ad] = 1;
+          try {
+            localStorage.setItem("petroom-el", JSON.stringify(GOSTER));
+          } catch {}
+        }
+        const orta_ = (b) => {
+          const r = b?.getBoundingClientRect();
+          return r && (r.width || r.height) ? [r.left + r.width / 2, r.top + r.height * 0.55] : null;
+        };
+        const ustte = () => !$("ortu").hidden || !orta.hidden;
+        // odada: önce hayvan, sonra gereken düğme
+        function odadaGoster() {
+          const c = buOda?.can,
+            sev0 = c?.bugun(Date.now()).sev || 0;
+          if (!c) return;
+          const dugme = () =>
+            elGoster("dugme", () => {
+              if (!buOda || ustte()) return null;
+              return orta_(serit.querySelector(".lazim") || serit.firstElementChild);
+            });
+          if (GOSTER.hayvan) return dugme();
+          elGoster("hayvan", () => {
+            if (!buOda) return null;
+            if ((c.bugun(Date.now()).sev || 0) > sev0) {
+              elBitti("hayvan");
+              dugme();
+              return null;
+            }
+            const p = !ustte() && kamera?.hayvanYeri?.();
+            return p ? [p[0] * innerWidth, p[1] * innerHeight] : null;
+          });
+        }
+        // ana ekranda: ilk hayvanın üstü
+        elGoster("kart", () => (oda.hidden && odalar.hidden && kunye.hidden && !secim ? orta_(izgara.querySelector(".kart")) : null), 2500);
+        izgara.addEventListener("pointerdown", () => elBitti("kart"), { passive: true });
         function bakimAc() {
           const o = buOda,
             id = o.can.id;
@@ -2663,45 +3196,8 @@
                 : "",
             o.misafir ? 9000 : 5000,
           );
-          const D = [
-            ...EV.YEMEK[id].map((a) => ["mama:" + a, a]),
-            ...(EV.IKRAM[id] || []).filter((a) => sepet[a] > 0).map((a) => ["ikram:" + a, a]),
-            ["su", "su"],
-            ...EV.OYUNCAK[id].map((a) => ["oyuncak:" + a, a]),
-            ...(EV.HUNER[id] || []).filter((q) => o.can.yeter(q)).map((q) => ["huner:" + q.ad, q.resim || q.ad]),
-            ["firca", "firca"],
-            ["uyku", ""],
-          ];
-          serit.replaceChildren(
-            ...D.map(([is, im]) => {
-              const b = el("button", "");
-              b.type = "button";
-              b.dataset.is = is;
-              if (im) {
-                b.append(resim(esyaRes(im)));
-                b.setAttribute("aria-label", is.startsWith("huner:") ? HUNER_AD[is.slice(6)] : is.startsWith("ikram:") ? IKRAM_AD[im] : ESYA_AD[im]);
-                if (is.startsWith("ikram:")) b.append(el("span", "adet", String(sepet[im])));
-              } else {
-                b.innerHTML = AY;
-                b.setAttribute("aria-label", "Uyut ya da uyandır");
-              }
-              b.addEventListener("click", () => {
-                const c = kamera?.canli;
-                if (c?.ver) {
-                  if (is.startsWith("ikram:")) {
-                    // sepetten bir tane eksilir; bitince düğme gider
-                    if (!(sepet[im] > 0)) return;
-                    sepeteKoy(im, -1);
-                    if (sepet[im] > 0) b.lastChild.textContent = sepet[im];
-                    else b.remove();
-                  }
-                  c.ver(is);
-                  durumCiz();
-                }
-              });
-              return b;
-            }),
-          );
+          seritDoldur();
+          durumCiz.ne = undefined;
           serit.scrollLeft = 0;
           const R = [
             ["tok", EV.YEMEK[id][0], "Karnı"],
@@ -2725,6 +3221,7 @@
           durum.hidden = false;
           yas.hidden = !orta.hidden;
           durumCiz();
+          odadaGoster();
         }
         function durumCiz() {
           if (!buOda || durum.hidden) return;
@@ -2739,10 +3236,7 @@
           const ne = c.uyuyor ? null : c.ister();
           if (ne !== durumCiz.ne) {
             durumCiz.ne = ne;
-            if (ne)
-              serit
-                .querySelector(`[data-is^="${ne === "oyun" ? "oyuncak" : ne}"]`)
-                ?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+            if (ne) seritKay(serit.querySelector(`[data-is^="${ne === "oyun" ? "oyuncak" : ne}"]`));
           }
           for (const b of serit.children) {
             const is = b.dataset.is || "";
@@ -2767,20 +3261,42 @@
         const KALP =
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.500C5 15.500 3 12 3 8.800A4.600 4.600 0 0 1 12 7.500a4.600 4.600 0 0 1 9 1.300c0 3.200-2 6.700-9 11.700z" fill="#e8505b"/></svg>';
         const sureYaz = (h) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} dakika` : `${Math.round(h)} saat`);
-        function gunlukSatir(c) {
-          const b = c.bugun(Date.now()),
-            L = [],
+        function gunlukSatir(b, c) {
+          const L = [],
             kez = (x) => Math.max(1, Math.round(x));
-          if (b.ye > 0.05) L.push([EV.YEMEK[c.id][0], `${kez(b.ye)} kez karnını doyurdu`]);
-          if (b.ic > 0.05) L.push(["su", `${kez(b.ic)} kez su içti`]);
-          if (b.oyun) L.push([c.oyuncak[0], `${b.oyun} kez oynadı`]);
-          if (b.uyku > 0.02) L.push([AY, `${sureYaz(b.uyku)} uyudu`]);
-          if (b.sev) L.push([KALP, `${b.sev} kez sevildi`]);
-          if (b.firca) L.push(["firca", `${b.firca} kez tarandı`]);
           for (const k in b)
-            if (k.startsWith("u_") && ESYA_AD[k.slice(2)]) L.push([k.slice(2), `${b[k]} ${ESYA_AD[k.slice(2)].toLocaleLowerCase("tr")} verdi`]);
-          return L;
+            if (k.startsWith("u_") && ESYA_AD[k.slice(2)])
+              L.push([
+                k.slice(2),
+                k === "u_yumurta" ? `${b[k]} yumurta verdi` : b[k] > 1 ? `${b[k]} kez ${kucukAd(k)} verdi` : `${ESYA_AD[k.slice(2)]} verdi`,
+              ]);
+          if (b.ortu) L.push(["battaniye", "Yeni örtüsüne yattı"]);
+          if (b.kahvalti) L.push(["kahvalti", "Birlikte kahvaltı ettiniz"]);
+          if (b.ye > 0.05) L.push([EV.YEMEK[c.id][0], `${kez(b.ye)} kez karnını doyurdu`]);
+          if (b.oyun) L.push([c.oyuncak[0], `${b.oyun} kez oynadı`]);
+          if (b.sev) L.push([KALP, `${b.sev} kez sevildi`]);
+          if (b.uyku > 0.02) L.push([AY, `${sureYaz(b.uyku)} uyudu`]);
+          if (b.ic > 0.05) L.push(["su", `${kez(b.ic)} kez su içti`]);
+          if (b.firca) L.push(["firca", `${b.firca} kez tarandı`]);
+          return L.slice(0, 5); // kısa: en değerli beşi
         }
+        const kucukAd = (k) => ESYA_AD[k.slice(2)].toLocaleLowerCase("tr");
+        // günün tek cümlesi
+        const gunOzet = (b) =>
+          b.oyun >= 4
+            ? "Bugün çok oynadı!"
+            : b.sev >= 6
+              ? "Bugün çok sevildi!"
+              : Object.keys(b).some((k) => k.startsWith("u_"))
+                ? "Bugün size bir şey verdi!"
+                : b.uyku >= 5
+                  ? "Bol bol uyudu, dinlendi."
+                  : "Güzel bir gün geçiriyor.";
+        const dunMu = (b) => {
+          const t = new Date();
+          t.setDate(t.getDate() - 1);
+          return b?.g === t.getFullYear() * 10000 + (t.getMonth() + 1) * 100 + t.getDate();
+        };
         function ortuKapat() {
           const o = $("ortu");
           if (o.url) URL.revokeObjectURL(o.url);
@@ -2801,9 +3317,13 @@
         $("gunluk").addEventListener("click", () => {
           if (!buOda) return;
           const c = buOda.can,
-            L = gunlukSatir(c);
+            b = c.bugun(Date.now());
+          let L = gunlukSatir(b, c);
+          const dun = !L.length && dunMu(c.dunku);
+          if (dun) L = gunlukSatir(c.dunku, c).slice(0, 3);
           ortuKoy(
-            el("h2", "", `${hayvanı(c.id).ad} bugün`),
+            el("h2", "", `${hayvanı(c.id).ad} ${dun ? "dün" : "bugün"}`),
+            ...(L.length && !dun ? [el("p", "", gunOzet(b))] : []),
             L.length
               ? el(
                   "ul",
@@ -2883,6 +3403,7 @@
         });
         function bakimKapat() {
           ortuKapat();
+          elSakla();
           oda.classList.remove("bakimda");
           $("payla").hidden = $("gunluk").hidden = $("foto").hidden = true;
           durum.hidden = yas.hidden = true;
@@ -2906,23 +3427,7 @@
         async function ornekEkran(e) {
           EV = await evYukle();
           ornek = true;
-          const c = document.createElement("canvas");
-          c.width = 480;
-          c.height = 640;
-          const k = c.getContext("2d");
-          for (const [r, x, y, w, h] of [
-            ["#d9cdb8", 0, 0, 480, 420],
-            ["#a8794f", 0, 420, 480, 220],
-            ["#f3efe6", 60, 60, 150, 170],
-            ["#8fbdd6", 72, 72, 126, 146],
-            ["#56708c", 250, 270, 230, 190],
-            ["#6b86a5", 262, 220, 210, 90],
-            ["#c9563c", 0, 470, 330, 90],
-          ]) {
-            k.fillStyle = r;
-            k.fillRect(x, y, w, h);
-          }
-          const f = c.toDataURL("image/jpeg", 0.8),
+          const f = odaCiz(),
             an = Date.now();
           ODALAR = [
             ["köpek", "kopek", "Salon", 12, 0.8, 0.3],

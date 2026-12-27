@@ -76,6 +76,8 @@ export class Kus {
     this.dikS = 52;
     this.kavra = 1; // 1 dal gibi kavrar, 0 düz yere basar
     this.kavS = 1;
+    this.kenar = null; // ince bir kenarda duruyorsa kenarın baktığı yön: ayaklar kenar çizgisine basar
+    this.havK = 0; // küçük sıçrayışta 1: ayaklar kenardan ayrılmıştır
     this.t = 0;
     this.leg = bul("Pelvis");
     this.ust = K.map((x) => (no.has(x.parent) ? no.get(x.parent) : -1));
@@ -452,23 +454,42 @@ export class Kus {
     for (const i of S) M[i].premultiply(m);
   }
   /* -- bacaklar: basan ayak yerinde kalır; yürürken sırayla kalkar -- */
+  // a ayağının gövdeye göre basacağı yer ve yönü; ince kenarda iki ayak da kenarın üstünde kalır
+  ayakYer(a, yon) {
+    const o = (this.ay ||= { x: 0, z: 0, yw: 0 }),
+      b = a.s * 0.047;
+    o.x = b * cos(yon);
+    o.z = -b * sin(yon);
+    o.yw = yon;
+    if (this.kenar == null) return o;
+    let A = this.kenar,
+      f = sar(yon - A);
+    if (abs(f) > PI / 2) {
+      A += PI;
+      f = sar(yon - A);
+    }
+    // yan dururken ayaklar kenar boyunca art arda gelir
+    const e = max(0.047 * cos(f), 0.036) * a.s,
+      k = 1 - this.havK;
+    o.x += (e * cos(A) - o.x) * k;
+    o.z += (-e * sin(A) - o.z) * k;
+    o.yw += (A + max(-0.75, min(0.75, f)) - yon) * k;
+    return o;
+  }
   bas() {
     // ayaklar gövdenin altına konur
-    const h = this.h,
-      c = cos(h.yon),
-      s = sin(h.yon);
+    const h = this.h;
     for (const a of this.ayak) {
-      a.x = h.pos.x + a.s * 0.047 * c;
-      a.z = h.pos.z - a.s * 0.047 * s;
-      a.yw = h.yon;
+      const o = this.ayakYer(a, h.yon);
+      a.x = h.pos.x + o.x;
+      a.z = h.pos.z + o.z;
+      a.yw = o.yw;
       a.u = 1;
       a.y = 0;
     }
   }
   adimla(dt) {
     const h = this.h,
-      c = cos(h.yon),
-      s = sin(h.yon),
       v = hypot(h.vx, h.vz),
       A = this.ayak;
     this.yuru = v > 0.02 || abs(h.wy) > 0.25;
@@ -477,12 +498,12 @@ export class Kus {
     for (const a of A) if (a.u < 1) hav++;
     const L = A.map((a) => {
       const t = sure * 0.75,
-        yy = h.yon + h.wy * t,
-        ox = a.s * 0.047;
-      a.hx = h.pos.x + ox * cos(yy) + h.vx * t;
-      a.hz = h.pos.z - ox * sin(yy) + h.vz * t;
-      a.hw = yy;
-      a.hata = hypot(h.pos.x + ox * c - a.x, h.pos.z - ox * s - a.z) + abs(sar(h.yon - a.yw)) * 0.07;
+        o = this.ayakYer(a, h.yon + h.wy * t);
+      a.hx = h.pos.x + o.x + (this.kenar == null ? h.vx * t : 0);
+      a.hz = h.pos.z + o.z + (this.kenar == null ? h.vz * t : 0);
+      a.hw = o.yw;
+      this.ayakYer(a, h.yon);
+      a.hata = hypot(h.pos.x + o.x - a.x, h.pos.z + o.z - a.z) + abs(sar(o.yw - a.yw)) * 0.07;
       return a.hata;
     });
     if (hypot(A[0].x - h.pos.x, A[0].z - h.pos.z) > 0.4) this.bas();
@@ -525,6 +546,11 @@ export class Kus {
       p = V(),
       p1 = V();
     this.don0 ||= new T.Quaternion();
+    // ince kenarda parmaklar kenardan aşağı kıvrılır
+    const kn = (this.knS = yakla(this.knS || 0, this.kenar == null ? 0 : 1, 6, dt)),
+      on1 = [2 + 5 * kn, 20 + 22 * kn, 46 + 32 * kn],
+      ar1 = [2 + 5 * kn, 26 + 18 * kn, 52 + 28 * kn],
+      uzt = yum(26, 50, this.egim) * (1 - ko); // inerken pençeler öne uzanır
     for (const [j, a] of this.ayak.entries()) {
       const c0 = a.e.map((i) => V().setFromMatrixPosition(C[i])),
         hip = V().setFromMatrixPosition(M[a.e[0]]),
@@ -537,7 +563,7 @@ export class Kus {
         ile = j ? k.arz : k.alz;
       // ayak ekleminin hedefi: konmuşken yerdeki yeri, inerken gövdenin önünde
       const hed = V(fx, 0.024 + kal, fz + ile),
-        hav = V(hip.x * 1.05, hip.y - 0.2, hip.z + 0.045 + 0.07 * yum(10, 45, this.egim));
+        hav = V(hip.x * 1.05, hip.y - 0.2 + 0.045 * uzt, hip.z + 0.045 + 0.07 * yum(10, 45, this.egim) + 0.055 * uzt);
       hed.lerpVectors(hav, hed, ko);
       // bilekten yukarı: incik geriye yatık
       const uy = min(1, kal * 9),
@@ -606,8 +632,8 @@ export class Kus {
         let eg = 0;
         for (let i = 0; i < 3; i++) {
           const iX = 4 + n * 4 + i;
-          eg = (n === 3 ? [2, 26, 52] : [2, 20, 46])[i] * kv + (n === 3 ? [4, 10, 24] : [4, 6, 20])[i] * (1 - kv);
-          eg += [10, 30, 48][i] * ucar * 0.7;
+          eg = (n === 3 ? ar1 : on1)[i] * kv + (n === 3 ? [4, 10, 24] : [4, 6, 20])[i] * (1 - kv);
+          eg += [10, 30, 48][i] * ucar * (0.7 - 0.75 * uzt);
           eg = eg * D;
           d.subVectors(T1[n][i + 1], T1[n][i]);
           p1.copy(yo).multiplyScalar(cos(eg)).setY(-sin(eg));
@@ -725,6 +751,14 @@ export class Kus {
   govdeY(dik = this.dik) {
     return BY + 0.143 * sin(dik * D);
   }
+  // hareketle açılmış kanat kapanmadan uçuşa geçer
+  acikKal() {
+    this.f?.forEach((f, y) => {
+      let x = 1;
+      while (x > 0 && yum(0, 1, x) > f) x -= 0.01;
+      this.kat[y] = max(0, x);
+    });
+  }
   // konmuş duruşa hemen geçer (deneme ve odaya konmuş girerken)
   hemen(kon = 1) {
     this.kon = this.konH = kon;
@@ -747,6 +781,15 @@ export const KUS_HAREKET = {
     k.bd += 34 * a * y;
     k.bz += 22 * a * y;
     k.bx += 9 * ara(u, 0, 0, 0.36, 0, 0.4, 1, 0.52, 1, 0.56, 0, 1, 0) * y;
+  },
+  // çevreyi gözler: başı kısa kısa, birdenbire döner, arada durur
+  gozle: (k, u, z, t, h) => {
+    const n = Math.floor(t * 1.25),
+      r = (i) => (i < 0 ? 0 : dal(i * 0.377 + 0.11) * (i % 3 === 2 ? 0.25 : 1)),
+      a = (r(n - 1) + (r(n) - r(n - 1)) * yum(0, 0.13, t * 1.25 - n)) * yum(1, 0.9, u) * h.yan;
+    k.bd += 24 * a;
+    k.bz += 13 * a;
+    k.bx += 4 * dal(n * 0.29) * yum(0, 0.2, u) * yum(1, 0.9, u);
   },
   temizle: (k, u, z, t, h) => {
     // göğsünü ve kanadının üstünü gagasıyla düzeltir
@@ -812,8 +855,8 @@ export const KUS_HAREKET = {
     k.hy2 -= 0.05 * a;
     k.pi -= 26 * max(0, a) + 6 * z;
     k.by -= 10 * a;
-    k.kr += 0.22 * yum(0.3, 1, u);
-    k.kl += 0.22 * yum(0.3, 1, u);
+    k.kr += yum(0.3, 0.8, u);
+    k.kl += yum(0.3, 0.8, u);
   },
   kanatCirp: (k, u, z, t) => {
     k.kr += z;

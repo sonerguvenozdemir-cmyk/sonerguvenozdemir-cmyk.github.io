@@ -1,6 +1,7 @@
 // İnek ve keçiden süt, koyundan yün. Hepsi hayvanın duruş ölçüsünde (tam boy, metre) kurulur, yavruda onunla küçülür.
 import * as T from "three";
 import { yum, ara } from "./hayvan.js";
+import { arabaCek, arabaResim } from "./araba.js";
 const { sin, cos, abs, min, max, PI, hypot, atan2, sign, exp } = Math,
   TAU = 2 * PI,
   V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z),
@@ -214,6 +215,7 @@ const tutam = (r, m) => {
 export const ESYA = {
   sut: (r) => sise(r),
   yun: (r) => yumak(r),
+  araba: (r) => arabaResim(r),
 };
 
 /* ---- koyunun yünü: kırpılınca her nokta kendi içine çekilir, kırpılan yer düz ve açık renk görünür; sonra yeniden uzar ---- */
@@ -287,6 +289,7 @@ export function yunKur(h) {
           "vec3 duzN=normal;\n#include <normal_fragment_maps>\nnormal=normalize(mix(normal,duzN,vKirp*.6));",
         );
   };
+  M.defines = { ...M.defines, KIRPIK: 1 };
   M.customProgramCacheKey = () => (ad ? ad.call(M) : "") + "yun";
   M.needsUpdate = true;
 }
@@ -411,13 +414,15 @@ function* durus(s, aci) {
 }
 // ürün havada döner, sonra ekrana doğru uçar ve sepete girer
 function* sepete(s, kok, ad, boy) {
+  // ad: hünerin adı ya da alınınca yapılacak iş
   const a = kok.position.clone(),
     r0 = kok.rotation.y;
   yield* sur(0.95, (t, dt, u) => {
     kok.position.y = a.y + 0.05 * sin(PI * u);
     kok.rotation.y = r0 + TAU * yum(0, 1, u);
   });
-  s.urunVer(ad);
+  if (typeof ad === "function") ad();
+  else s.urunVer(ad);
   const r1 = kok.rotation.y;
   yield* sur(0.85, (t, dt, u) => {
     const g = s.cevre.goz(),
@@ -434,6 +439,7 @@ function* sepete(s, kok, ad, boy) {
 }
 
 export const CIFTLIK = {
+  araba: (s) => arabaCek(s, { koy, kaldir, sepete }),
   *sut(s) {
     const y = yield* durus(s, 1.28),
       m = MEME[s.id],
@@ -674,3 +680,4 @@ export const CIFTLIK = {
     yield* s.sevin();
   },
 };
+export { sur, koy, kaldir, sepete, zip };
