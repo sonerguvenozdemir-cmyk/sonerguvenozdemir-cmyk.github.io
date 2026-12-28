@@ -336,6 +336,29 @@
         align-items: center;
         gap: 12px;
       }
+      .dalga {
+        position: absolute;
+        z-index: 1;
+        width: 84px;
+        height: 84px;
+        margin: -42px 0 0 -42px;
+        border-radius: 50%;
+        border: 4px solid #fff;
+        background: rgb(255 246 200 / 0.35);
+        box-shadow: 0 0 0 2px rgb(27 88 138 / 0.5);
+        pointer-events: none;
+        animation: dalga 0.9s ease-out forwards;
+      }
+      @keyframes dalga {
+        from {
+          transform: scale(0.35, 0.18);
+          opacity: 1;
+        }
+        to {
+          transform: scale(1.3, 0.65);
+          opacity: 0;
+        }
+      }
       /* yer aranırken telefonun nasıl tutulacağını gösteren küçük resim */
       .isr {
         flex: none;
@@ -352,6 +375,19 @@
       }
       .isr.asagi svg {
         animation: isrAsagi 1.9s ease-in-out infinite;
+      }
+      .isr.dik svg {
+        animation: isrDik 2.2s ease-in-out infinite;
+      }
+      @keyframes isrDik {
+        0%,
+        20% {
+          transform: rotate(-90deg);
+        }
+        60%,
+        100% {
+          transform: rotate(0);
+        }
       }
       .isr.yana svg {
         animation: isrYana 2.6s ease-in-out infinite;
@@ -1980,6 +2016,9 @@
         const SOZ = {
           bak: () => soyle([isaret("asagi"), "Telefonu yere doğru tutun"]),
           ara: () => soyle([isaret("asagi"), "Telefonu yere doğru tutun"]),
+          yukle: (y, dokun) => soyle([isaret(dokun ? "bas" : "asagi"), `Odayı görmeye hazırlanıyor…${y ? " %" + y : ""}${dokun ? " Beklemeden yere de dokunabilirsiniz" : ""}`]),
+          dik: () => soyle([isaret("dik"), "Telefonu dik tutun, yere bakın"]),
+          bakiyor: () => soyle([isaret("asagi"), "Böyle tutun, yeri arıyorum…"]),
           gez: () => soyle([isaret("yana"), "Yavaşça sağa sola gezdirin"]),
           dokun: () => soyle([isaret("bas"), "Yerde boş bir yere dokunun"]),
           esyaVar: () => soyle([isaret("bas"), "Orada eşya var. Boş yere dokunun"]),
@@ -1987,7 +2026,11 @@
             if (buOda) return bakimAc();
             dokunSoylendi++ < 2 ? soyle("Hayvana dokunun, bakın ne yapacak", 4500) : soyle("");
           },
-          dar: () => soyle([isaret("asagi"), "Burası dar. Yerin boş olduğu yana dön"]),
+          dar: (yon) =>
+            soyle([
+              isaret(yon && yon !== "asagi" ? "yana" : "asagi"),
+              { sol: "Boş yer solda. Yavaşça sola dönün", sag: "Boş yer sağda. Yavaşça sağa dönün", asagi: "Telefonu biraz daha aşağı tutun" }[yon] || "Burası dar. Yerin boş olduğu yana dönün",
+            ]),
           kayip: () => soyle("Telefonu yavaşça gezdirin, ışık açık olsun"),
           dondu: () => soyle(""),
           koptu: () => soyle(["Kamera koptu. ", tus("Yeniden aç", () => kamera.uyan())]),
@@ -2038,9 +2081,19 @@
             b = +h.odaAgiz[n + 1] || 0;
           return (a + (b - a) * (q - n)) / 9;
         };
+        // yer aranırken dokunulan yerde hemen bir halka açılır: dokunuşun görüldüğü anlaşılır
+        oda.addEventListener("pointerdown", (e) => {
+          if (!kamera?.bekleyen || e.target.closest("button, a")) return;
+          const d = el("span", "dalga");
+          d.style.left = e.clientX + "px";
+          d.style.top = e.clientY + "px";
+          oda.append(d);
+          setTimeout(() => d.remove(), 900);
+        });
         async function odayaGetir(h) {
           odadaki = h;
           for (const b of serit.children) b.classList.toggle("on", b.dataset.id === h.id);
+          soyle(`${h.ad} geliyor…`);
           try {
             const M = await hayvanYap(h);
             if (odadaki === h && kamera?.acik) {
@@ -2094,8 +2147,9 @@
             video: $("goruntu"),
             cal: odaSes,
             agiz: odaAgiz,
-            soz: (k) => SOZ[k]?.(),
+            soz: (k, ...v) => SOZ[k]?.(...v),
             bitti: odaBitti,
+            duzeGecti: () => buOda && nobet(),
           }));
         }
         function ortuAc() {
@@ -2122,7 +2176,6 @@
             if (no !== acilis) return;
             await kamera.ac(xrVar);
             if (no !== acilis || !kamera.acik) return;
-            if (soz.textContent.startsWith("Kamera")) soyle("");
             await odayaGetir(h);
           } catch (e) {
             if (no === acilis) kameraHata(e);
@@ -3053,7 +3106,7 @@
                   } else if (ad === "yerSec") soyle("Kartal nereye konsun? Televizyonun, dolabın üstüne dokunun.", 12000);
                   else if (ad === "yerSecildi") soyle("");
                   else if (ad === "yerYok") soyle("Oraya konamadı. Televizyonun, dolabın üst kenarına dokunun.", 5000);
-                  else if (ad === "zeminAz") soyle("Yer dar. Telefonla yeri yavaşça gezdir, boş yer açılsın.", 5000);
+                  else if (ad === "zeminAz") soyle("Yer dar. Telefonu yerde boş bir yere doğru tutun.", 5000);
                   else if (ad.startsWith("kucuk:")) soyle(`${h.ad} daha küçük. Büyüyünce verir.`, 4500);
                   else if (ad === "yumurta") soyle("Yuvada yumurta var!", 5000);
                   else if (ad === "cicek") soyle("Çiçekler açtı!", 4500);
@@ -3705,6 +3758,8 @@
           }
           g.kapat();
         }
+        // sayfa açılıp boş kalınca odayı gören gözün büyük dosyaları sessizce iner
+        addEventListener("load", () => setTimeout(() => (window.requestIdleCallback || setTimeout)(() => import("./oda.js").then((m) => m.odaIsit()).catch(() => {})), 6000));
         if (location.hash === "#tani-goz") gozDene().catch(tani);
         else if (location.hash.startsWith("#tani-")) ornekEkran(location.hash.slice(6)).catch(tani);
 

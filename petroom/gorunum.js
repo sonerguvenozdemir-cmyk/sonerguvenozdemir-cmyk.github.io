@@ -188,7 +188,8 @@ function kil() {
 /* kameranın görüntüsüne uyum: parlak yerler fotoğraftaki gibi yumuşar, loş odada ince gren. odaya() her malzemeye ekler */
 export const TON =
   "uniform vec3 los,kenar;uniform float esA;uniform float grenA,grenT;float grenS(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031+grenT);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\n" +
-  "vec3 tonla(vec3 c){vec3 q=max(c-.72,0.);c=min(c,.72)+.28*q/(q+.28);if(grenA>0.){float n=grenS(floor(gl_FragCoord.xy*.7))+grenS(floor(gl_FragCoord.yx*.7)+71.)-1.;c+=n*grenA*(.35+.65*sqrt(max(0.,1.-c.g)));}return max(c,0.);}\n" +
+  "vec3 tonla(vec3 c){vec3 q=max(c-.72,0.);c=min(c,.72)+.28*q/(q+.28);if(grenA>0.){c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.-5.*grenA);float n=grenS(floor(gl_FragCoord.xy*.7))+grenS(floor(gl_FragCoord.yx*.7)+71.)-1.;c+=n*grenA*(.35+.65*sqrt(max(0.,1.-c.g)));}return max(c,0.);}\n" +
+  // loş odada kamera rengi de biraz soldurur (gren ile birlikte)
   // telefon kamerasında tam siyah yoktur, uzaktaki şeyin karşıtlığı biraz azalır
   "vec3 pusla(vec3 c,float u){return mix(c,vec3(.42)*los,.014+.02*smoothstep(.8,5.,u));}\n" +
   // gövdenin kıyısına uzaklık (ekran noktası): son nokta yumuşar

@@ -1,5 +1,6 @@
 // Odadaki eşyayı tanıma: gözün (oda.js) etiketlediği kareden koltuk, masa, dolap, televizyon, insan ayrılır ve odadaki yerine oturtulur.
 // kamera3.js'in ürettiği `goru`yu okur; goru.kutu (ikinci gözün kutuları) varsa onları da kullanır. esyaBul (etiket -> eşya), yerBul (eşya -> oda), Nesneler (bellek), Bekci (bağlantı)
+import { Yonler } from "./harita.js";
 const { min, max, abs, hypot, sin, cos, atan2, PI, round, floor } = Math;
 /* ---- eşya türleri: tipik ölçüler (metre). en: genişlik, der: derinlik, boy: yükseklik aralığı; grup: birbirine karışabilen türler ----
    r: yuvarlak ayak izi (genişliğe göre), ust: üstü masa gibi, oynar: canlı, yerini çabuk değiştirir */
@@ -326,7 +327,7 @@ export function esyaBul({ S: S0, G, w, h, kutu }) {
 }
 /* ---- zemin sanılan masa, sehpa, yorgan ----
    goru: {S, G, w, h, R (renk, 3 x w x h)}; asıl zeminden belirgin başka renkte olan, üstünde duvar ya da eşya dibi görülmeyen
-   (arkası yine zemin) ve ekranın altından taşan ya da altında başka şey duran "zemin" parçası şüphelidir: S 0, G 100 yazılır, oraya konmaz.
+   (arkası yine zemin) ve ekranın altından taşan ya da altında başka şey duran "zemin" parçası şüphelidir: S 0, G 190 yazılır (hafızada zemin oyunu dengelesin), oraya konmaz.
    güneş vuran yer (daha açık, rengi aynı) ve asıl zeminin ortasındaki kilim şüpheli sayılmaz; dönüş: şüpheli nokta sayısı */
 export function supheli({ S, G, R, w, h }) {
   if (!R) return 0;
@@ -368,11 +369,11 @@ export function supheli({ S, G, R, w, h }) {
     L.push({ N, m, k: L.length });
   }
   const B = L.filter((a) => a.N.length >= az);
-  if (B.length < 2) return 0;
+  if (!B.length) return 0;
   for (const a of B) {
     const en = new Set(),
       alt = new Set();
-    a.ust = a.altS = 0;
+    a.ust = a.altS = a.yer = 0;
     for (const j of a.N) {
       const x = j % w,
         y = (j / w) | 0,
@@ -387,7 +388,10 @@ export function supheli({ S, G, R, w, h }) {
         };
       en.add(x);
       if (y > h - 6) alt.add(x);
-      if (y && P[j - w] !== a.k) a.ust += bak(-1, (s) => s > 1 && s < 9);
+      if (y && P[j - w] !== a.k) {
+        a.ust += bak(-1, (s) => s > 1 && s < 9);
+        a.yer += bak(-1, (s) => s === 1);
+      }
       if (y < h - 1 && P[j + w] !== a.k) a.altS += bak(1, (s) => s !== 1);
     }
     a.en = en.size;
@@ -401,11 +405,14 @@ export function supheli({ S, G, R, w, h }) {
     const [d, r, f] = fark(a.m, 0, asil.m, 0);
     a.ayri = d > 22 && a.N.length > n * 0.025 && f < 60 && (f < 0 || r > 16);
     a.s = a.ayri && a.ust < a.en * 0.25 && (a.alt > a.en * 0.3 || a.altS > a.en * 0.15);
+    // çok daha koyu, önde duran, arkası çoğunlukla asıl zemin: üstünde çiçek ya da önünde sandalye de olsa masadır
+    if (a.ayri && !a.s && d > 60 && f < -40 && a.ust < a.en * 0.4 && a.yer > a.en * 0.5 && a.alt > a.en * 0.5) a.s = true;
   }
   // aynı renkteki öbür parçası (önünde çiçek duran masa)
   for (const a of B) if (a.ayri && !a.s && a.alt > a.en * 0.3 && B.some((b) => b.s && fark(a.m, 0, b.m, 0)[0] < 16)) a.s = true;
   let say = 0;
   for (const a of B) if (a.s) for (const j of a.N) ((Q[j] = 1), say++);
+  say += desenli(S, P, L, asil, Q, w, h, az);
   if (!say) return 0;
   // desenin küçük parçaları komşusuna katılır
   for (let t = 0; t < 8; t++) {
@@ -413,7 +420,37 @@ export function supheli({ S, G, R, w, h }) {
     for (let i = 0; i < n; i++) if (S[i] === 1 && !Q[i] && L[P[i]].N.length < az && yan(i).filter((j) => j >= 0 && Q[j]).length > 1) E.push(i);
     for (const i of E) ((Q[i] = 1), say++);
   }
-  for (let i = 0; i < n; i++) if (Q[i]) ((S[i] = 0), (G[i] = 100));
+  for (let i = 0; i < n; i++) if (Q[i]) ((S[i] = 0), (G[i] = 190));
+  return say;
+}
+// düz asıl zeminin önünde, ekranın altından taşan karışık desenli öbek (desenli yatak örtüsü): kilim de olabilir ama emin olunamaz, oraya konmaz
+function desenli(S, P, L, asil, Q, w, h, az) {
+  const n = w * h,
+    G = new Uint8Array(n);
+  let say = 0;
+  if (asil.N.length < n * 0.05) return 0;
+  for (let i = 0; i < n; i++) {
+    if (G[i] || Q[i] || S[i] !== 1 || L[P[i]] === asil || L[P[i]].N.length > az * 2) continue;
+    const N = [i],
+      en = new Set(),
+      alt = new Set(),
+      ren = new Set();
+    G[i] = 1;
+    let yer = 0;
+    for (let q = 0; q < N.length; q++) {
+      const j = N[q],
+        x = j % w;
+      en.add(x);
+      ren.add(P[j]);
+      if (j >= n - 4 * w) alt.add(x);
+      for (const k of [x ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w < n ? j + w : -1]) {
+        if (k < 0 || S[k] !== 1) continue;
+        if (L[P[k]] === asil) yer++;
+        else if (!G[k] && !Q[k] && L[P[k]].N.length <= az * 2) ((G[k] = 1), N.push(k));
+      }
+    }
+    if (N.length > n * 0.05 && N.length < asil.N.length * 1.6 && ren.size > 12 && alt.size > en.size * 0.6) for (const j of N) ((Q[j] = 1), say++);
+  }
   return say;
 }
 /* ---- görüntüden odaya: eşyanın dibinin zemine değdiği çizgi ayak izinin ön (ve yan) kenarıdır ----
@@ -854,7 +891,8 @@ export class Nesneler {
       n.an = an;
       n.guv = min(EN, n.guv + q.p);
       n.oy[q.ad] = (n.oy[q.ad] || 0) + q.p;
-      for (const a in n.oy) if (n.oy[a] > (n.oy[n.ad] || 0)) n.ad = a;
+      // adı ancak belirgin çoğunlukla değişir: dolaba benzeyen masa iki ad arasında gidip gelmez
+      for (const a in n.oy) if (n.oy[a] > (n.oy[n.ad] || 0) * 1.25 + 0.25) n.ad = a;
       n.yon = sar(n.yon + sar(q.yon - n.yon) * s);
       // aynı üst kenar arka arkaya kaç bakışta ölçüldü
       if (q.olcu) n.ustN = abs((q.y ?? q.boy) - (n.y ?? n.boy)) < 0.15 ? min(6, (n.ustN || 0) + 1) : 1;
@@ -983,7 +1021,9 @@ export class Bekci {
   isle(goru) {
     if (!goru?.S || goru === this.son || goru.zemin == null) return;
     this.son = goru;
-    this.N.ekle(esyaBul(goru), duvarBul(goru), goru.an);
+    // aynı yöne düşen önceki bakışlarla birleşir: masa bir karede görünüp öbüründe kaybolmaz
+    const g = goru.G && goru.isin ? { ...goru, ...(this.Y ||= new Yonler()).isle(goru) } : goru;
+    this.N.ekle(esyaBul(g), duvarBul(g), goru.an);
     this.yaz(this.N);
   }
 }

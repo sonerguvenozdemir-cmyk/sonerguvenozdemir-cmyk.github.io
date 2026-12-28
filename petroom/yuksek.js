@@ -547,6 +547,8 @@ export const kartalSinif = (Evcil) =>
       let s = 0,
         g = 0,
         ind = false;
+      let yeni = null, // odaya girip yere inerken üstüne konacak eşya görülürse yolunu oraya çevirir
+        yT = 0;
       let cir = null; // konana kadar kanadın alacağı yol: pençe değdiğinde kanatlar yukarıda, geride olur
       yield (dt) => {
         g += dt;
@@ -593,8 +595,17 @@ export const kartalSinif = (Evcil) =>
           ind = true;
           u.konH = 1;
         }
-        return s >= L - 1e-4 || g > 14;
+        if (q.yer && this.gelis && g > 0.5 && kal > 1 && (yT -= dt) < 0) {
+          yT = 0.25;
+          const y = this.gercekYer();
+          if (y && !y.gizli) yeni = y;
+        }
+        return !!yeni || s >= L - 1e-4 || g > 14;
       };
+      if (yeni) {
+        this.gelis = this.ugra = null;
+        return yield* this.konYere(yeni, { hiz });
+      }
       u.konH = 1;
       h.suz = false;
       this.govY = son.y;
@@ -657,6 +668,17 @@ export const kartalSinif = (Evcil) =>
     }
     yanDik(dik, y) {
       return dik + (32 - dik) * sin(y) ** 2;
+    }
+    // açılan kanadın değeceği yerde ölçülmüş engel var mı
+    kanatDar() {
+      const t = this.tunekte,
+        H = this.cevre.harita?.();
+      if (!t || t.esya || !H) return false;
+      if (t.duv || t.tur === "tv") return true; // televizyonun arkası hemen hep duvardır, göz onu ölçemez
+      const r = 0.55 * this.olc;
+      for (const y of [1, -1])
+        for (const u of [0.5, 1]) if (H.bak(this.pos.x + cos(this.yon) * y * u * r, this.pos.z - sin(this.yon) * y * u * r, t.y + 0.25 * this.olc) === 1) return true;
+      return false;
     }
     // televizyonun arkasında duvar varsa kuyruk daha dik iner
     arkaDar(q) {
@@ -1071,7 +1093,10 @@ export const kartalSinif = (Evcil) =>
     }
     // oyalanır: bakınır, tüylerini düzeltir, silkinir, gerinir, seslenir
     *bosta() {
-      let a = sec(["bak", "bak", "temizle", "temizle", "silkin", "gerin", "tekKanat", "havalandir", "basSalla", "bekle", "seslen", "bakis"]);
+      // arkasında duvar, üstünde tavan ya da raf varken kanat açmaz: başını çevirir, tüyünü kabartır, silkinir
+      const dar = this.kanatDar(),
+        L = ["bak", "bak", "temizle", "temizle", "silkin", "basSalla", "bekle", "seslen", "bakis"];
+      let a = sec(dar ? L : [...L, "gerin", "tekKanat", "havalandir"]);
       if (a === this.sonB) a = "bak";
       this.sonB = a;
       if (a === "bekle") yield* this.oyna("gozle", zar(3, 5));
@@ -1189,15 +1214,16 @@ export const kartalSinif = (Evcil) =>
       const k = this.cevre.goz(),
         e = this.ev;
       this.ugra = [[e.x + (e.x - k.x) * 0.02, e.z + (e.z - k.z) * 0.02]];
+      this.gelis = 1;
       yield* this.konYere(q);
+      this.gelis = null;
       this.bak3();
       const tanir = this.can.tanir();
       this.kalp(tanir ? 3 + Math.round(this.can.sevgi * 4) : 3);
+      if (tanir) this.olay("karsila", this.ayriydi);
+      this.yasada = true; // eşya bu arada görüldüyse selamı bitirmeyi beklemez, oraya uçar
       yield* this.ot();
-      if (tanir) {
-        this.olay("karsila", this.ayriydi);
-        yield* this.oyna("silkin", 2);
-      }
+      if (tanir) yield* this.oyna("silkin", 2);
       this.h3.bakY = 0;
       yield* this.yasa();
     }
@@ -1278,6 +1304,19 @@ export const kartalSinif = (Evcil) =>
         if (kalir) {
           yield* this.bosta();
           continue;
+        }
+        // görülen başka bir eşyanın üstüne süzülür (televizyondan koltuğa); sık değil
+        if (this.t - this.konT > (this.gecSure ??= zar(35, 70)) && !this.secilen) {
+          const M = this.olculen_().filter((q) => !q.gizli && !this.ayni(q, this.tunekte) && hypot(q.x - this.tunekte.x, q.z - this.tunekte.z) > 0.5);
+          this.gecSure = null;
+          if (M.length) {
+            yield* this.konYere(sec(M.slice(0, 2)));
+            this.bak3();
+            yield* this.bekle(1.5);
+            this.h3.bakY = 0;
+            continue;
+          }
+          this.konT = this.t - 25;
         }
         const L = ["bosta", "bosta", "bosta", "bosta", "bosta", "bosta", "bosta", "tur", "gez"];
         if (c.nese < 0.9) L.push("oyun");

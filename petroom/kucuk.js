@@ -110,14 +110,17 @@ export const KUCUK = {
     if (!s.can.oyuncak.includes("top")) s.can.oyuncak.push("top");
     if (!s.esyalar.top) s.koyOyuncak("top");
     const e = s.esyalar.top;
+    if (!e) return s.olay("zeminAz");
     yield* s.don(s.yandan(0.25), 1.6);
     s.bak3();
     yield* s.oyna("kuyruk", 1);
     const k = s.cevre.goz(),
       a = atan2(k.x - s.ev.x, k.z - s.ev.z),
-      u = min(s.alan() * 0.92, max(0.2, hypot(k.x - s.ev.x, k.z - s.ev.z) - 0.35)),
       y = ihtimal(0.5) ? 1 : -1,
       b = a + PI + 0.5 * y; // köpeğin yanından odanın içine
+    // çocuğun önünde görülen boş zemin nerede bitiyorsa oradan (öndeki koltuğun üstünden değil)
+    let u = min(s.alan() * 0.92, max(0.2, hypot(k.x - s.ev.x, k.z - s.ev.z) - 0.35));
+    while (u > 0.2 && !s.gorulen(e, s.ev.x + sin(a + 0.25 * y) * u, s.ev.z + cos(a + 0.25 * y) * u)) u -= 0.1;
     e.git = null;
     e.p.x = s.ev.x + sin(a + 0.25 * y) * u;
     e.p.z = s.ev.z + cos(a + 0.25 * y) * u;

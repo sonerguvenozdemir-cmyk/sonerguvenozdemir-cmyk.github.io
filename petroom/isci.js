@@ -336,6 +336,16 @@ function* daldan(s, e, ad) {
   b.kulp.rotation.x = 1.42; // kulpu yana yatık: ağzı içine rahat girer
   s.koyEsya("bitki", e);
   s.koyEsya("sepet", b);
+  // ağaç ya da sepet görülen boş zemine sığmadıysa hüner kibarca bırakılır
+  if (![["bitki", e], ["sepet", b]].every(([a, q]) => s.esyalar[a] === q && q.gordu !== 0 && (!s.sade() || (s.duvarUygun(q, q.p.x, q.p.z) && s.gorulen(q, q.p.x, q.p.z))))) {
+    for (const a of ["bitki", "sepet"]) {
+      (s.esyalar[a] || s.bek?.[a])?.kok.removeFromParent();
+      delete s.esyalar[a];
+      delete s.bek?.[a];
+    }
+    s.olay("zeminAz");
+    return;
+  }
   const uz = s.dalUz(e.uz);
   e.kok.rotation.y = s.yanSec(e, uz, "bitki").d + PI;
   yield* durulsun(s, e, b);
@@ -529,7 +539,7 @@ export function heybe(nok) {
   return { kok: golge(kok), S, r, ip };
 }
 export function saksiKur(s, yeni = false) {
-  const e = saksi(max(0.1, s.asil.S * 0.17));
+  const e = saksi(max(0.055, s.asil.S * 0.17 * (0.25 + 0.75 * s.ek())));
   e.goster = e.hedef = s.can.cicek || 0;
   s.koyEsya("cicek", e, 0);
   if (yeni) s.esyaCik?.();
