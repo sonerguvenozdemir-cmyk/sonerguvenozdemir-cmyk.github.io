@@ -3746,9 +3746,9 @@
           document.body.append(p);
           const { odaciAc, SINIF } = await import("./oda.js"),
             t = performance.now(),
-            g = await odaciAc();
+            g = await odaciAc({ ilerle: (y) => (p.textContent += y > (p.y || 0) + 0.24 ? `\n%${Math.round((p.y = y) * 100)} ${Math.round(performance.now() - t)} ms` : "") });
           if (!g.bak) return (p.textContent = "göz açılamadı: " + g.yok);
-          p.textContent = `göz açıldı ${Math.round(performance.now() - t)} ms`;
+          p.textContent += `\ngöz açıldı ${Math.round(performance.now() - t)} ms`;
           const b = await createImageBitmap(await (await fetch("r3/at.webp")).blob());
           for (let i = 0; i < 3; i++) {
             const R = await g.bak(await createImageBitmap(b)),

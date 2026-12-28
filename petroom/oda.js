@@ -26,7 +26,7 @@ export const renk = `(d, W, H, w, h) => {
 }`;
 const TABAN = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
 // büyük dosyalar (kitaplık 11 MB, model 3 MB) bir kez iner, telefonda kalır. Model ya da kitaplık değişirse adı da değişmeli
-const DEPO = "petroom-goz-2";
+const DEPO = "petroom-goz-3";
 // (adres, ne kadar indi, öncelik) -> ArrayBuffer; önce telefonda saklanana bakılır
 export const al = `async (u, ilerle, oncelik) => {
   let D = null;
@@ -40,7 +40,7 @@ export const al = `async (u, ilerle, oncelik) => {
     for (;;) { const { done, value } = await k.read(); if (done) break; L.push(value); n += value.length; ilerle?.(n); }
     b = await new Blob(L).arrayBuffer();
   } else b = await r.arrayBuffer();
-  try { await D?.put(u, new Response(b)); } catch {}
+  D?.put(u, new Response(b)).catch(() => {}); // saklama beklenmez: telefonda yazmak indirmekten uzun sürebilir
   return b;
 }`;
 // rgba (W x H) -> modelin girişi
