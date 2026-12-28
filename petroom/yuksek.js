@@ -3,6 +3,8 @@
 import * as T from "three";
 import { yum, yakla } from "./hayvan.js";
 import * as E from "./esya.js";
+import { DINAMIK } from "./dinamik.js";
+const U = DINAMIK.kartal;
 const { sin, cos, abs, min, max, PI, hypot, atan2, sqrt, exp } = Math,
   TAU = 2 * PI,
   D = PI / 180,
@@ -179,6 +181,16 @@ export const kartalSinif = (Evcil) =>
     sirt(z) {
       return (0.44 + (z / this.olc) * 0.9) * this.olc;
     }
+    // fırça ensesinden kuyruğuna iner (a: 1 ense): sırtı gövdesinin eğimiyle birlikte yatar ya da dikilir
+    fircaYer(k, a) {
+      const e = (this.h3.kus.dikS + 18) * (PI / 180),
+        s = -0.13 + 0.225 * a,
+        z = (s * cos(e) - 0.116 * sin(e)) * this.olc,
+        y = (0.186 + s * sin(e) + 0.116 * cos(e)) * this.olc;
+      k.position.set(this.pos.x + sin(this.yon) * z, this.ev.y + this.kat + y, this.pos.z + cos(this.yon) * z);
+      k.rotation.set(-e, this.yon, 0, "YXZ");
+      k.rotateY(PI / 2);
+    }
     /* -- eşyalar -- */
     duzen(ad) {
       return (
@@ -244,7 +256,7 @@ export const kartalSinif = (Evcil) =>
     gercekYer() {
       if (this.secilen) return this.secilen;
       const k = this.cevre.kip?.();
-      if (k === "olcen") return this.olculen_()[0] || null;
+      if (k !== "resim") return this.olculen_()[0] || null; // ölçemeyen telefonda yalnız tanınan televizyon
       if (k === "resim" && this.can.yer.tunr) return (this.secilen = this.yerDunya(this.can.yer.tunr));
       return null;
     }
@@ -351,6 +363,7 @@ export const kartalSinif = (Evcil) =>
       this.oynat("comel", 0.56);
       yield* this.bekle(0.42);
       this.govY = this.kat + u.govdeY() * o;
+      this.duvQ = (this.duvK = !!this.tunekte?.duv) ? this.tunekte : null; // duvardan uzaklaşana kadar
       this.tunekte = this.konQ = null;
       this.ucuyor = true;
       this.ucus = 1;
@@ -365,12 +378,17 @@ export const kartalSinif = (Evcil) =>
       this.golgeY = 0;
       this.golgeDar = false;
     }
+    // yolun kıvrımına yetişemiyorsa yavaşlar: yan yan uçmaz
+    keskin() {
+      return max(0.6, 1 - 0.09 * max(0, abs(this.donH || 0) - 1.2) ** 2);
+    }
     *konYere(q, { hiz = 1 } = {}) {
       const h = this.h3,
         u = h.kus,
         o = this.olc;
       if (!this.ucuyor && this.ayni(q, this.tunekte)) return;
-      const dik = q.yer ? 34 : q.ince ? (!q.esya && this.arkaDar(q) ? 64 : 52) : 34;
+      if (q.ince && !q.esya && q.yon != null) q.duv = this.arkaDar(q);
+      const dik = q.yer ? 34 : q.ince ? (!q.esya && this.arkaDar(q) ? 72 : 52) : 34;
       yield* this.kalk();
       this.duvarsiz = true;
       if (!this.ucuyor) yield* this.havalan(q);
@@ -386,6 +404,7 @@ export const kartalSinif = (Evcil) =>
         son.y = q.y + u.govdeY(dikI) * o;
         C = this.egri(son, q);
       }
+      if (q.duv) ((this.duvQ = q), (this.duvK = false));
       const suzP = h.suzP || 1.2,
         L = C.getLength(),
         p = V(),
@@ -399,8 +418,8 @@ export const kartalSinif = (Evcil) =>
       yield (dt) => {
         g += dt;
         const kal = L - s,
-          vh = min(vEn, sqrt(0.3 * 0.3 + 2 * 1.9 * max(0, kal - 0.05)));
-        this.ileri = this.ileri < vh ? min(vh, this.ileri + 2.8 * dt) : yakla(this.ileri, vh, 14, dt);
+          vh = min(vEn, sqrt(0.3 * 0.3 + 2 * U.ucFren * max(0, kal - 0.05))) * this.keskin();
+        this.ileri = this.ileri < vh ? min(vh, this.ileri + U.ucIvme * dt) : max(this.ileri - 4 * dt, yakla(this.ileri, vh, 14, dt));
         s = min(L, s + this.ileri * dt);
         C.getPointAt(s / L, p);
         C.getTangentAt(s / L, t);
@@ -410,8 +429,8 @@ export const kartalSinif = (Evcil) =>
         const th = hypot(t.x, t.z);
         let dy = th > 0.12 ? sar(atan2(t.x, t.z) - this.yon) : 0;
         if (yn != null && kal < 0.62) dy = sar(yn - this.yon);
-        const w = max(-4.2, min(4.2, dy * 7));
-        this.donH = yakla(this.donH || 0, w, 9, dt);
+        const w = max(-U.ucDon, min(U.ucDon, dy * 6));
+        this.donH = yakla(this.donH || 0, w, 7, dt);
         this.yon += this.donH * dt;
         u.yatis = yakla(u.yatis || 0, max(-38, min(38, -this.donH * 15)) * yum(0.2, 0.9, kal), 6, dt);
         const fren = q.yer ? 46 : 54,
@@ -423,7 +442,7 @@ export const kartalSinif = (Evcil) =>
         const kh = kal < 0.7 ? 1.5 : g < 0.7 ? 1.65 : tir > 12 ? 1.35 : 1.05;
         h.kanatHiz = yakla(h.kanatHiz ?? kh, suzul ? 0.35 : kh, 6, dt);
         if (kal < 0.95) {
-          const tr = (sqrt(0.09 + 3.8 * max(0, kal - 0.05)) - 0.529) / 1.9 / sqrt(o); // klip saatiyle kalan süre
+          const tr = (sqrt(0.09 + 2 * U.ucFren * max(0, kal - 0.05)) - sqrt(0.09 + 0.1 * U.ucFren)) / U.ucFren / sqrt(o); // klip saatiyle kalan süre
           if (cir == null) {
             cir = (((u.yukT - h.ana.time) % suzP) + suzP) % suzP;
             if (cir / tr < 0.5) cir += suzP;
@@ -478,12 +497,12 @@ export const kartalSinif = (Evcil) =>
     *cevril(yon) {
       const f = sar(yon - this.yon);
       if (abs(f) < 0.12) return;
-      const n = abs(f) > 1.8 ? 2 : 1,
+      const n = Math.ceil(abs(f) / 1.2),
         h = this.h3,
         k0 = this.kat;
       for (let i = 0; i < n; i++) {
         const y0 = this.yon,
-          s = 0.42 + 0.1 * abs(f / n);
+          s = 0.42 + 0.17 * abs(f / n);
         this.oynat("denge", s + 0.25);
         let t = 0;
         yield (dt) => {
@@ -513,6 +532,21 @@ export const kartalSinif = (Evcil) =>
       for (let i = 0.1; i < 0.36; i += 0.06) if (H.bak(q.x - sin(q.yon) * i, q.z - cos(q.yon) * i, q.y + 0.1) === 1) return true;
       return false;
     }
+    // duvara asılı televizyonda duvar tarafındaki kanat açılmaz: yanaşırken toplanır, uzaklaşınca açılır
+    duvarKanat(t) {
+      const u = this.h3.kus,
+        q = t?.duv ? t : this.duvQ;
+      u.siki[0] = u.siki[1] = u.one = 0;
+      if (!q) return;
+      const d = (this.pos.x - q.x) * sin(q.yon) + (this.pos.z - q.z) * cos(q.yon),
+        y = sar(q.yon + PI - this.yon);
+      if (t) u.one = max(0, cos(y - PI)) * 0.06;
+      // üstünde dururken ikisi de az açılır; önce ileri atlar, sonra kanat açar
+      const az = t ? 0.8 : this.duvK ? 0.75 * yum(0.4, 0.12, d / this.olc) : 0;
+      u.siki[0] = u.siki[1] = az;
+      u.siki[y > 0 ? 1 : 0] = max(az, yum(0.8, 0.45, d / this.olc) * min(1, abs(sin(y)) * 1.7));
+      if (!t && d > 0.9 * this.olc && this.duvK) this.duvQ = null;
+    }
     // yere iner: istenen noktanın biraz gerisine
     *yereIn(x, z, uz = 0.3) {
       if (!this.tunekte && !this.ucuyor) return;
@@ -538,11 +572,23 @@ export const kartalSinif = (Evcil) =>
     }
     // odada bir iki tur atıp konar
     *turAt(yer) {
-      const r = 0.95,
-        H = this.cevre.harita?.(),
+      const H = this.cevre.harita?.(),
         s = ihtimal(0.5) ? 1 : -1,
         a0 = atan2(this.pos.x - this.ev.x, this.pos.z - this.ev.z),
-        L = [];
+        L = [],
+        yr = 0.36 * this.olc,
+        // boş olduğu görülen yer: oda tanındıkça çember büyür
+        bos = (q) => {
+          let n = 0;
+          for (let i = 0; i < 10; i++) {
+            const x = this.ev.x + sin((i * TAU) / 10) * q,
+              z = this.ev.z + cos((i * TAU) / 10) * q;
+            if (H.bak(x, z) === 0 && !H.kapali(x, z, yr, this.altSinir(0.9))) n++;
+          }
+          return n >= 7;
+        };
+      let r = 0.95;
+      if (H) for (const q of [1.15, 1.35]) if (bos(q)) r = q;
       for (let i = 1; i <= 5; i++) {
         const a = a0 + (s * i * TAU) / 5.4;
         let x = this.ev.x + sin(a) * r,
@@ -553,8 +599,8 @@ export const kartalSinif = (Evcil) =>
           x = k.x + ((x - k.x) / u) * 1.15;
           z = k.z + ((z - k.z) / u) * 1.15;
         }
-        if (H?.kapali(x, z, 0.36 * this.olc, this.altSinir(0.9))) {
-          const q = H.enYakin(x, z, 0.36 * this.olc, 0.9, null, this.altSinir(0.9));
+        if (H?.kapali(x, z, yr, this.altSinir(0.9))) {
+          const q = H.enYakin(x, z, yr, 0.9, null, this.altSinir(0.9));
           if (!q) continue;
           x = q.x;
           z = q.z;
@@ -651,8 +697,8 @@ export const kartalSinif = (Evcil) =>
         sr += dt;
         const kG = sG - s, // topa kalan yol
           kal = L - s,
-          vh = kG > 0 ? (kG < 0.9 ? 1.35 : 1.6) : min(1.45, sqrt(0.16 + 2.6 * max(0, kal)));
-        this.ileri += max(-3.2 * dt, min(2.6 * dt, vh - this.ileri));
+          vh = (kG > 0 ? (kG < 0.9 ? 1.35 : 1.6) : min(1.45, sqrt(0.16 + 2.6 * max(0, kal)))) * this.keskin();
+        this.ileri += max(-3.2 * dt, min(U.ucIvme * dt, vh - this.ileri));
         s = min(L, s + max(0.25, this.ileri) * dt);
         C.getPointAt(s / L, p);
         C.getTangentAt(s / L, t);
@@ -660,8 +706,8 @@ export const kartalSinif = (Evcil) =>
         this.pos.z = p.z;
         this.govY = p.y;
         const dy = sar(atan2(t.x, t.z) - this.yon),
-          w = max(-4.2, min(4.2, dy * 7));
-        this.donH = yakla(this.donH || 0, w, 9, dt);
+          w = max(-U.ucDon, min(U.ucDon, dy * 6));
+        this.donH = yakla(this.donH || 0, w, 7, dt);
         this.yon += this.donH * dt;
         u.yatis = yakla(u.yatis || 0, max(-38, min(38, -this.donH * 15)), 6, dt);
         const tir = atan2(t.y, max(0.2, hypot(t.x, t.z))) / D,
@@ -807,7 +853,14 @@ export const kartalSinif = (Evcil) =>
             if ((kir -= dt) < 0) {
               kir = zar(0.7, 1.2);
               const p = this.agizDunya();
-              this.isr.at("kirinti", p, { v: V(zar(-0.1, 0.1), 0.1, zar(-0.1, 0.1)), boy: 0.008, omur: 0.6, g: 1.6, renk: "#c5d3dc" });
+              this.isr.at("kirinti", p, {
+                v: V(zar(-0.1, 0.1), 0.1, zar(-0.1, 0.1)),
+                boy: 0.008,
+                omur: 0.6,
+                g: 1.6,
+                yer: this.ev.y + 0.003,
+                renk: "#c5d3dc",
+              });
             }
           }
           b.scale.set(1, 1, 1).multiplyScalar(max(0.05, 1 - 0.85 * yum(0.12, 0.92, u)));
@@ -927,7 +980,7 @@ export const kartalSinif = (Evcil) =>
       this.duvarsiz = true;
       this.golgeY = q.esya ? 0 : q.y;
       this.golgeDar = q.ince;
-      u.dik = q.ince ? (q.esya ? 52 : this.arkaDar(q) ? 64 : 52) : 34;
+      u.dik = q.ince ? (q.esya ? 52 : this.arkaDar(q) ? 72 : 52) : 34;
       u.kavra = q.ince ? 1 : 0;
       this.yerles();
       u.hemen();
@@ -1031,7 +1084,7 @@ export const kartalSinif = (Evcil) =>
           continue;
         }
         const g = this.gercekYer();
-        if (g && this.tunekte.esya) {
+        if (g && (this.tunekte.esya || (g.tv && !this.tunekte.tv && !this.ayni(g, this.tunekte)))) {
           // televizyonun ya da dolabın üstü bulundu: oraya geçer
           yield* this.konYere(g);
           yield* this.ot();
@@ -1166,10 +1219,11 @@ export const kartalSinif = (Evcil) =>
       u.kuyEk = this.suda ? -48 : 0;
       const kq = t || (this.ucuyor && this.konQ);
       u.kenar = kq?.ince ? this.kenarYon(kq) : null;
+      this.duvarKanat(t);
       if (t?.ince) {
         // kenar boyunca duruyorsa kuyruğu üstünde kalsın diye daha yatık durur
         const y = this.yon - u.kenar;
-        u.dik = this.yanDik(t.esya ? 52 : (t.dik ??= this.arkaDar(t) ? 64 : 52), y);
+        u.dik = this.yanDik(t.esya ? 52 : (t.dik ??= this.arkaDar(t) ? 72 : 52), y);
       }
       if (u.kenar != null) u.kuyEk = -16 * sin(this.yon - u.kenar) ** 2;
       if (!this.tunekte && !this.ucuyor) u.dik = this.suda ? 22 : 34;

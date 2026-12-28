@@ -70,6 +70,9 @@ export class Kus {
     this.kon = this.konH = 0; // 0 uçar, 1 konmuş (H: istenen)
     this.kat = [0, 0]; // kanat katlanması sağ, sol
     this.katH = 0;
+    this.siki = [0, 0]; // duvar yanındaysa o kanat açılmaz (sağ, sol): 1 kapalı durur
+    this.sikS = [0, 0];
+    this.one = this.oneS = 0; // arkası duvara gelirse kalçasını ayaklarının önüne alır
     this.bac = this.bacH = 0; // bacak: 0 kuyruk altında, 1 aşağıda
     this.egim = 0; // uçarken gövdenin dikilmesi (iniş freni)
     this.dik = 52; // konmuş gövdenin eğimi (derece)
@@ -391,7 +394,9 @@ export class Kus {
     const us = h.uykuS || 0;
     k.hy2 -= 0.035 * us;
     k.kab += (0.45 + 0.12 * dal(this.t * 0.2)) * us;
-    const f = this.kat.map((x, y) => yum(0, 1, x) * (1 - ac[y]));
+    this.oneS = yakla(this.oneS, this.one, 6, dt);
+    for (let y = 0; y < 2; y++) this.sikS[y] = yakla(this.sikS[y], this.siki[y], this.siki[y] > this.sikS[y] ? 9 : 5, dt);
+    const f = this.kat.map((x, y) => yum(0, 1, max(x, this.sikS[y])) * (1 - ac[y] * (1 - this.sikS[y])));
     // klip duruşu saklanır, gövde kalçadan dikilir
     const C = (this.C ||= M.map((m) => m.clone()));
     M.forEach((m, i) => C[i].copy(m));
@@ -406,7 +411,7 @@ export class Kus {
     this.hip.set(
       hp.x * (1 - ko) + (k.hx + sal * 0.12) * ko,
       hp.y * (1 - ko) + ko * (hh + 0.004 * dal(this.t * 0.4) * 0.5 - 0.012 * this.gez),
-      hp.z * (1 - ko) + ko * (BZ + (52 - this.dikS - k.pi) * -0.0009 + k.hz2),
+      hp.z * (1 - ko) + ko * (BZ + (52 - this.dikS - k.pi) * -0.0009 + k.hz2 + this.oneS),
     );
     const R = (this.R ||= new T.Matrix4()).makeRotationFromQuaternion(this.don);
     const a = (this.w1 ||= new T.Matrix4()),

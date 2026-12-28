@@ -801,7 +801,7 @@ export class Isaretler {
   geo(t) {
     return (ISG[t] ||= t === "sis" ? new T.PlaneGeometry(1, 1) : bicim[t] ? new T.ShapeGeometry(bicim[t]()) : new T.SphereGeometry(0.5, 8, 6));
   }
-  at(t, p, { v = V(0, 0.2, 0), boy = 0.06, omur = 1.8, g = 0, renk, sis = 0 } = {}) {
+  at(t, p, { v = V(0, 0.2, 0), boy = 0.06, omur = 1.8, g = 0, renk, sis = 0, yer } = {}) {
     if (this.L.length > 90) return;
     const duz = !!bicim[t],
       tur = sis ? "sis" : duz ? "duz" : "top",
@@ -811,7 +811,7 @@ export class Isaretler {
     m.renderOrder = duz ? 5 : 0;
     this.kok.add(m);
     if (sis) m.material.emissive.set(m.material.color).multiplyScalar(0.45);
-    this.L.push({ m, v: v.clone(), boy, omur, t: 0, g, duz, sis, tur, f: Math.random() * 6 });
+    this.L.push({ m, v: v.clone(), boy, omur, t: 0, g, duz, sis, tur, yer, f: Math.random() * 6 });
   }
   guncelle(dt, goz) {
     this.L = this.L.filter((q) => {
@@ -824,6 +824,12 @@ export class Isaretler {
       }
       q.v.y -= q.g * dt;
       q.m.position.addScaledVector(q.v, dt);
+      // düştüğü yerde kalır
+      if (q.yer != null && q.v.y < 0 && q.m.position.y <= q.yer) {
+        q.m.position.y = q.yer;
+        q.v.set(0, 0, 0);
+        q.g = 0;
+      }
       if (q.duz) {
         q.m.position.x += sin(q.t * 2.4 + q.f) * 0.03 * dt;
         q.m.lookAt(goz);

@@ -1,6 +1,7 @@
 // Tavuk: yumurta. Yuvasına gider, döner, kabarıp oturur, gıdaklar; kalkınca yumurta yuvada durur.
 // Yumurta düğmeyle ya da yuvaya dokununca alınır; tavuk kendi kendine de yumurtlar ve yumurta alınana kadar yuvada bekler.
 import * as T from "three";
+import { Civciv } from "./civciv.js";
 const { sin, cos, min, max, PI, atan2, hypot } = Math,
   TAU = 2 * PI,
   zar = (a, b) => a + Math.random() * (b - a),
@@ -96,6 +97,7 @@ export function yuvaKur(s) {
 }
 // her karede: alınan yumurta yaydan geçerek bakana uçar, varınca sepete girer
 function tik(s, dt) {
+  s.civ?.guncelle(dt);
   const u = this.ucan;
   if (!u) {
     this.yum.visible = !!s.can.yuvada;
@@ -288,6 +290,60 @@ export function* kestir(s) {
   yield* s.kalk();
   yield* s.oyna("gerin", 2.4);
 }
+// civcivini gezdirir: yuvada altından çıkar, annesiyle dolaşıp yemlenir, yine altına girer
+export function* gezdir(s) {
+  s.gezer = true;
+  // modeli ilk seferde iner; geç gelirse sonraki sefere hazır olur, oda kapandıysa atılır
+  s.yavruIn ||= s.yavruYap().then(
+    (m) => (s.bitti ? m.at() : (s.civ = new Civciv(s, m))),
+    () => (s.yavruIn = null),
+  );
+  yield* yuvayaOtur(s, false);
+  const t1 = s.t + 8;
+  yield () => s.civ || s.t > t1;
+  if (!s.civ) return yield* yuvadanIn(s);
+  const c = s.civ;
+  if (!c.kok.visible) {
+    c.yan = cos(s.bakis() - s.yon - PI / 2) > 0 ? 1 : -1; // bakana dönük yanından çıkar
+    c.gizlen();
+    c.cik("goz");
+    s.oynat("kulucka", 3);
+    yield* s.bekle(1.6);
+    c.ot();
+    yield* s.bekle(1.8);
+  }
+  c.ne = "yaninda";
+  yield* s.oyna("yumurtaBak", 2);
+  yield* yuvadanIn(s);
+  s.kalp(3);
+  for (let i = 0; i < 3; i++) {
+    const a = s.yon + zar(-0.9, 0.9),
+      u = zar(0.35, 0.55);
+    let x = s.pos.x + sin(a) * u,
+      z = s.pos.z + cos(a) * u;
+    if (hypot(x - s.ev.x, z - s.ev.z) > 0.6) ((x = s.ev.x + zar(-0.15, 0.15)), (z = s.ev.z + zar(-0.15, 0.15)));
+    yield* s.yol(x, z, 0.75);
+    yield* s.don(s.bakis() - c.yan * (PI / 2 - zar(0.1, 0.8)), 1.3); // civciv bakana dönük yanda kalır
+    if (i === 1) c.ot();
+    yield* i === 1 ? esele(s) : s.oyna("otla", 3.4);
+  }
+  yield* civcivTopla(s);
+}
+// yuvaya oturur, civciv altına girer
+function* civcivTopla(s) {
+  const c = s.civ;
+  s.gezer = true;
+  yield* yuvayaOtur(s, false);
+  c.ne = "altina";
+  const t2 = s.t + 5;
+  s.oynat("kulucka", 3);
+  yield () => c.ne === "altinda" || s.t > t2;
+  if (c.ne !== "altinda") c.gizlen();
+  s.kalp(3);
+  yield* s.bekle(1.5);
+  s.gezer = false;
+  yield* yuvadanIn(s);
+}
 // kendi hâlindeyken tavuğa özgü işler; bir şey yaptıysa true
 export function* kendiHali(s) {
   const c = s.can;
@@ -297,6 +353,11 @@ export function* kendiHali(s) {
     // birkaç koşudan sonra yorulup kestirir
     if ((s.kosN = (s.kosN || 0) + 1) % 3 === 0) yield* kestir(s);
     else yield* kosustur(s);
+    return true;
+  }
+  // iş yarıda kesildiyse civciv ortada kalmaz
+  if (s.civ?.kok.visible) {
+    yield* civcivTopla(s);
     return true;
   }
   if (!c.yuvada && c.evre() >= 1 && c.hazir("yumurta") && s.t > (s.yumSon ?? 14)) {
@@ -317,6 +378,9 @@ export function* kendiHali(s) {
   return false;
 }
 export const KUMES = {
+  *civciv(s) {
+    if (s.yavruYap) yield* gezdir(s);
+  },
   *yumurta(s) {
     const e = s.esyalar.yuva;
     if (!s.can.yuvada) yield* yumurtla(s, true);
@@ -330,6 +394,7 @@ export const KUMES = {
   },
 };
 export const ESYA = {
+  // düğme resmi civcivin kendisidir (ikonhay.mjs); burada yalnız yer tutar
   yumurta: (r) => {
     const m = yumurtaYap(r),
       kok = new T.Group();

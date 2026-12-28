@@ -83,7 +83,28 @@ function sise(r) {
     q.castShadow = false;
     L.push(q);
   }
-  return { kok: topla(s, c, k, p, ...L) };
+  const Y = s.geometry.attributes.position,
+    y0 = Array.from({ length: Y.count }, (_, i) => Y.getY(i)),
+    ky = k.position.y;
+  return {
+    kok: topla(s, c, k, p, ...L),
+    b,
+    a,
+    // u: sütün yüksekliği (0..1), üstü düz; dönüş şişedeki yeri
+    doldur(u) {
+      const y = a * 0.1 + u * (b * 0.82 - a * 0.1);
+      for (let i = 0; i < Y.count; i++) Y.setY(i, min(y0[i], y));
+      Y.needsUpdate = true;
+      s.geometry.computeVertexNormals();
+      s.visible = u > 0.01;
+      return y;
+    },
+    // kapak u=0'da yok, 1'de yerinde
+    kapat(u) {
+      k.visible = u > 0;
+      k.position.y = ky + b * 0.45 * (1 - u);
+    },
+  };
 }
 // yün yumağı: sarılmış kalın iplikler
 function yumak(r) {
@@ -149,20 +170,45 @@ function kova(r, h = r * 1.55) {
     sut.add(b);
   }
   k.add(kulp, sut);
-  const e = {
-    kok: k,
-    r,
-    h,
-    kalan(o) {
-      const y = h * (0.05 + 0.78 * o),
-        q = (a + (r - a) * (y / h)) * 0.965;
-      sut.visible = o > 0.01;
-      sut.position.y = y;
-      sut.scale.set(q, q, q);
-      e.y = y;
-      return y;
-    },
-  };
+  const a0 = a,
+    e = {
+      kok: k,
+      r,
+      h,
+      kalan(o) {
+        const y = h * (0.05 + 0.78 * o),
+          q = (a + (r - a) * (y / h)) * 0.965;
+        sut.visible = o > 0.01;
+        sut.position.set(0, y, 0);
+        sut.rotation.x = 0;
+        sut.scale.set(q, q, q);
+        e.y = y;
+        return y;
+      },
+      // kova +z yanına a açısıyla eğilince süt yatay kalır; ağza gelince dökülür (dönüş: dökülüyor mu)
+      egik(o, a) {
+        const y = h * (0.05 + 0.78 * o);
+        let q = (a0 + (r - a0) * (y / h)) * 0.96;
+        const dol = y + q * Math.tan(min(a, 1.4)) > h * 0.985;
+        let l = (2 * q) / cos(a),
+          m = 0,
+          n = y;
+        if (dol) {
+          // ağızdan karşı duvara ya da dibe kadar
+          const e = (r - a0) / h,
+            z = r * 0.96,
+            Y = h * 0.985;
+          l = min((z + a0 * 0.95 + e * Y) / (cos(a) + e * sin(a)), (Y - h * 0.05) / max(0.01, sin(a)));
+          m = z - (cos(a) * l) / 2;
+          n = Y - (sin(a) * l) / 2;
+          q = Math.sqrt(max(1e-6, ((a0 + e * n) * 0.95) ** 2 - m * m));
+        }
+        sut.position.set(0, n, m);
+        sut.rotation.x = -a;
+        sut.scale.set(q, q, l / 2);
+        return dol;
+      },
+    };
   e.kalan(0.8);
   return e;
 }
@@ -337,17 +383,26 @@ export function memeTak(h, hazirla) {
     a.frustumCulled = false;
     a.matrixAutoUpdate = false;
     a.ustKemik = a.kb = ke;
-    a.yerel = h.M[ke]
-      .clone()
-      .invert()
-      .multiply(new T.Matrix4().makeTranslation(x, y, z));
+    a.ters = h.M[ke].clone().invert();
+    a.yer = V(x, y, z);
+    a.yerel = new T.Matrix4();
     h.govde.add(a);
     h.ag.push(a);
     h.kati.push(a);
     return a;
   };
   g.scale(1, 1, 1.35);
-  ekle(g, 0, MEME.keci.y + 0.052, MEME.keci.z);
+  const UST = MEME.keci.y + 0.095, // karna yapıştığı yer: küçülürken buraya çekilir
+    yaz = (a, u = 0) => {
+      const k = h.memeK;
+      a.yerel
+        .copy(a.ters)
+        .multiply(m4.makeTranslation(a.yer.x * k, UST + (a.yer.y - UST) * k, MEME.keci.z + (a.yer.z - MEME.keci.z) * k))
+        .multiply(m4.makeScale(k * (1 - 0.12 * u), k * (1 + 0.55 * u), k * (1 - 0.12 * u)));
+    },
+    m4 = new T.Matrix4(),
+    L = [ekle(g, 0, MEME.keci.y + 0.052, MEME.keci.z)];
+  h.memeK = 1;
   // meme uçları: sağılırken aşağı uzar (uzat 0..1)
   h.memeUc = [1, -1].map((x) => {
     const a = ekle(
@@ -364,10 +419,88 @@ export function memeTak(h, hazirla) {
       MEME.keci.y + 0.01,
       MEME.keci.z,
     );
-    const y0 = a.yerel.clone(),
-      m4 = new T.Matrix4();
-    return (u) => a.yerel.copy(y0).multiply(m4.makeScale(1 - 0.12 * u, 1 + 0.55 * u, 1 - 0.12 * u));
+    L.push(a);
+    return (u) => yaz(a, u);
   });
+  h.memeBoy = (b) => {
+    h.memeK = memeOl(b);
+    for (const a of L) (yaz(a), (a.visible = h.memeK > 0.2));
+  };
+  h.memeBoy(1);
+}
+// yavruda meme yok denecek kadar küçüktür, büyüdükçe dolar (b: büyüme 0..1)
+const memeOl = (b) => 0.08 + 0.92 * yum(0.05, 0.45, b),
+  karin = (z) => 0.405 - (z + 0.12) * 0.17; // ineğin memesiz karın çizgisi
+/* ---- ineğin memesi modelin kendi gövdesinde: yavruda karın çizgisine çekilir ---- */
+export function memeKur(h) {
+  const g = h.ag[0],
+    G = g.geometry,
+    s = g.skeleton,
+    J = G.attributes.skinIndex,
+    W = G.attributes.skinWeight,
+    al = (a, i, j) => a.array[i * (a.isInterleavedBufferAttribute ? a.data.stride : a.itemSize) + (a.offset || 0) + j] ?? 0,
+    A = new T.Matrix4(),
+    v = V(),
+    asa = V(),
+    L = [];
+  for (let i = 0; i < G.attributes.position.count; i++) {
+    const p = h.nok[i][0],
+      u = karin(p.z) - p.y;
+    if (u <= 0 || p.y < 0.27 || p.z > -0.1 || p.z < -0.46 || abs(p.x) > 0.15) continue;
+    let ic = 0,
+      en = 0,
+      eb = 0;
+    for (let j = 0; j < 4; j++) {
+      const q = al(W, i, j),
+        b = al(J, i, j);
+      if (h.par[s.kn[b]] === 0) ic += q;
+      if (q > en) ((en = q), (eb = b));
+    }
+    const w = yum(0.3, 0.8, ic) * yum(0.15, 0.1, abs(p.x)) * yum(-0.46, -0.4, p.z);
+    if (w < 0.01) continue;
+    A.multiplyMatrices(h.M[s.kn[eb]], s.boneInverses[eb]).invert();
+    const a0 = v.set(0, 0, 0).applyMatrix4(A).clone();
+    L.push({
+      i,
+      w,
+      p0: V().fromBufferAttribute(G.attributes.position, i),
+      n0: V().fromBufferAttribute(G.attributes.normal, i),
+      d: v
+        .set(0, u * w, 0)
+        .applyMatrix4(A)
+        .sub(a0)
+        .clone(),
+      asa: asa.set(0, -1, 0).applyMatrix4(A).sub(a0).normalize().clone(),
+    });
+  }
+  const P = G.attributes.position,
+    N = G.attributes.normal,
+    pz = new T.BufferAttribute(new Float32Array(P.count * 3), 3),
+    nz = new T.BufferAttribute(new Float32Array(P.count * 3), 3);
+  for (let i = 0; i < P.count; i++) (v.fromBufferAttribute(P, i).toArray(pz.array, i * 3), v.fromBufferAttribute(N, i).toArray(nz.array, i * 3));
+  G.setAttribute("position", pz);
+  G.setAttribute("normal", nz);
+  h.memeK = 1;
+  h.memeBoy = (b) => {
+    const k = 1 - (h.memeK = memeOl(b));
+    for (const q of L) {
+      v.copy(q.p0)
+        .addScaledVector(q.d, k)
+        .toArray(pz.array, q.i * 3);
+      v.copy(q.n0)
+        .lerp(q.asa, k * q.w)
+        .normalize()
+        .toArray(nz.array, q.i * 3);
+    }
+    pz.needsUpdate = nz.needsUpdate = true;
+  };
+}
+// i. meme ucunun yeri (gövde ölçüsünde), memenin büyüklüğüne göre
+function memeUcu(s, i) {
+  const [y, z] = MEME[s.id].uc[i],
+    k = s.h3.memeK ?? 1,
+    u = s.id === "inek" ? karin(z) : MEME.keci.y + 0.095;
+  return [u + (y - u) * k, z, s.id === "inek" ? 1 : k];
 }
 // meme uçlarının yeri ve altına giren takımın ölçüsü (tam boy hayvanda metre)
 const MEME = {
@@ -424,7 +557,7 @@ function koy(s, kok) {
   return kok;
 }
 const kaldir = (s, ...L) => {
-  for (const k of L) k.removeFromParent();
+  for (const k of L) (k.removeFromParent(), k.traverse((x) => x.geometry?.dispose()));
   s.takimlar = (s.takimlar || []).filter((k) => !L.includes(k));
 };
 // ortaya gelir, yan durur; altına girecek takımın yerindeki top kenara yuvarlanır
@@ -469,9 +602,207 @@ function* sepete(s, kok, ad, boy) {
   kaldir(s, kok);
 }
 
+/* ---- buzağı ve oğlak daha süt vermez, süt içer: güğümden dolan biberonu emer, kalan süt şişeyle çocuğun olur ---- */
+function gugum(r) {
+  const me = mal("#cfd6db", 0.34, { metalness: 0.12, side: T.DoubleSide }),
+    h = r * 3.3,
+    k = topla(
+      ag(
+        dondur([
+          [0, 0.01 * h],
+          [r * 0.94, 0.01 * h],
+          [r, 0.03 * h],
+          [r, h * 0.56],
+          [r * 0.93, h * 0.64],
+          [r * 0.6, h * 0.78],
+          [r * 0.56, h * 0.88],
+          [r * 0.68, h * 0.92],
+          [r * 0.68, h * 0.95],
+          [r * 0.6, h * 0.95],
+          [r * 0.52, h * 0.88],
+        ]),
+        me,
+      ),
+      ...[0.1, 0.52].map((y) => {
+        const t = ag(new T.TorusGeometry(r * 1.005, r * 0.03, 6, 36), me, 0, h * y, 0);
+        t.rotation.x = PI / 2;
+        return t;
+      }),
+      ...[1, -1].map((x) => {
+        const t = ag(new T.TorusGeometry(r * 0.24, r * 0.045, 8, 20, PI), me, x * r * 0.74, h * 0.68, 0);
+        t.rotation.z = -x * (PI / 2 - 0.55);
+        return t;
+      }),
+      ag(new T.CylinderGeometry(r * 0.55, r * 0.55, 0.003, 28), mal("#fffdf7", 0.35, { emissive: "#55524a", emissiveIntensity: 0.3 }), 0, h * 0.9, 0),
+    ),
+    kapak = topla(
+      ag(
+        dondur([
+          [0, h * 0.075],
+          [r * 0.5, h * 0.065],
+          [r * 0.72, h * 0.03],
+          [r * 0.74, 0],
+          [r * 0.7, 0],
+        ]),
+        me,
+      ),
+      ag(new T.SphereGeometry(r * 0.13, 14, 10), me, 0, h * 0.09, 0),
+    );
+  kapak.position.y = h * 0.945;
+  k.add(kapak);
+  return { kok: k, kapak, h };
+}
+// biberon: emziğin ucu başlangıçta, şişe +y yönünde; boy uzunluğu
+function biberon(b) {
+  const r = b * 0.2,
+    cam = ag(
+      dondur([
+        [r * 0.62, b * 0.24],
+        [r * 0.95, b * 0.34],
+        [r, b * 0.42],
+        [r, b * 0.95],
+        [r * 0.9, b],
+        [0, b],
+      ]),
+      mal("#dff0f5", 0.08, { transparent: true, opacity: 0.3, depthWrite: false }),
+    ),
+    sut = ag(
+      dondur([
+        [0, 0],
+        [r * 0.58, 0],
+        [r * 0.89, b * 0.1],
+        [r * 0.94, b * 0.18],
+        [r * 0.94, b * 0.7],
+        [0, b * 0.7],
+      ]),
+      mal("#fffdf6", 0.35, { emissive: "#5a564c", emissiveIntensity: 0.35 }),
+      0,
+      b * 0.24,
+      0,
+    ),
+    k = topla(
+      cam,
+      sut,
+      ag(new T.CylinderGeometry(r * 0.74, r * 0.74, b * 0.07, 28), mal("#3f8fd0", 0.45), 0, b * 0.215, 0),
+      ag(
+        dondur(
+          [
+            [0, 0],
+            [r * 0.16, b * 0.008],
+            [r * 0.22, b * 0.04],
+            [r * 0.2, b * 0.09],
+            [r * 0.34, b * 0.14],
+            [r * 0.6, b * 0.185],
+          ],
+          20,
+        ),
+        mal("#d99a6c", 0.55),
+      ),
+    );
+  cam.renderOrder = 2;
+  cam.castShadow = false;
+  return { kok: k, kalan: (u) => ((sut.visible = u > 0.02), (sut.scale.y = max(0.02, u))) };
+}
+function* yavruSut(s) {
+  const y = yield* durus(s, 1.2),
+    h = s.h3,
+    o = s.olc,
+    r = s.id === "inek" ? 0.1 : 0.075,
+    gu = gugum(r),
+    bi = biberon((s.id === "inek" ? 0.36 : 0.27) * o),
+    yer = yerde(s, y * (s.id === "inek" ? 0.42 : 0.3), 0.12),
+    agz = V(0, gu.h * o * 0.8, 0).add(yer),
+    Q0 = new T.Quaternion().setFromAxisAngle(V(1, 0, 0), PI), // güğümün üstünde emziği aşağı değil yukarı bakar
+    UST = V(0, 1, 0),
+    d = V(),
+    q = new T.Quaternion(),
+    // ağızda: emzik dudakların arasında, şişe önden ve yukarıdan gelir
+    agizda = (e) => {
+      const p = s.bogazDunya(0.012, 0.006);
+      d.set(0, 0, 1).transformDirection(h.Dl[h.bas]).transformDirection(h.kok.matrixWorld);
+      d.y = max(d.y, -0.1) + 0.62;
+      q.setFromUnitVectors(UST, d.normalize());
+      return e ? p.addScaledVector(d, e) : p;
+    };
+  koy(s, gu.kok);
+  gu.kok.position.copy(yer);
+  gu.kok.rotation.y = s.yon;
+  h.bakY = 22 * y;
+  yield* sur(0.6, (t, dt, u) => gu.kok.scale.setScalar(o * zip(u)));
+  const k0 = gu.kapak.position.y;
+  yield* sur(0.55, (t, dt, u) => {
+    // kapak kalkar, güğümün kenarına dayanır
+    const e = yum(0, 1, u);
+    gu.kapak.position.set(0, k0 + 0.12 * sin(PI * e) - (k0 - r * 0.74) * e, r * 1.12 * e);
+    gu.kapak.rotation.x = (PI / 2 - 0.14) * e;
+  });
+  koy(s, bi.kok);
+  bi.kok.quaternion.copy(Q0);
+  const yk = V(0, (s.id === "inek" ? 0.42 : 0.32) * o, 0).add(agz);
+  yield* sur(0.8, (t, dt, u) => {
+    bi.kok.position.lerpVectors(agz, yk, yum(0, 1, u));
+    bi.kok.scale.setScalar(zip(min(1, u * 1.3)));
+  });
+  h.bakY = 0;
+  const SURE = 6.2;
+  s.oynat("emzir", SURE);
+  yield* sur(1.1, (t, dt, u) => {
+    const e = yum(0, 1, u),
+      p = agizda((1 - e) * 0.05 * o);
+    bi.kok.position.lerpVectors(yk, p, e);
+    // başın önünden dolanır, yüze değmez
+    bi.kok.position.add(
+      V(sin(s.yon) * 0.16 + cos(s.yon) * y * 0.16, 0.05, cos(s.yon) * 0.16 - sin(s.yon) * y * 0.16).multiplyScalar(o * sin(PI * e)),
+    );
+    bi.kok.quaternion.slerpQuaternions(Q0, q, e);
+  });
+  let dm = 0.5;
+  yield* sur(SURE - 2, (t, dt, u) => {
+    bi.kalan(1 - 0.93 * yum(0.04, 0.97, u));
+    bi.kok.position.copy(agizda());
+    bi.kok.quaternion.copy(q);
+    if ((dm -= dt) < 0) {
+      dm = zar(0.7, 1.2);
+      s.isr.at("damla", bi.kok.position, {
+        v: V(zar(-0.05, 0.05), 0.02, zar(-0.05, 0.05)),
+        boy: 0.008 * o + 0.002,
+        omur: 0.6,
+        g: 2.4,
+        renk: "#fffdf6",
+      });
+    }
+  });
+  const p1 = bi.kok.position.clone(),
+    q1 = q.clone();
+  yield* sur(0.7, (t, dt, u) => {
+    bi.kok.position.copy(p1).addScaledVector(d, 0.16 * o * yum(0, 1, u));
+    bi.kok.quaternion.copy(q1);
+    bi.kok.scale.setScalar(max(0.001, 1 - yum(0.35, 1, u)));
+  });
+  kaldir(s, bi.kok);
+  // kalan süt çocuğun
+  h.bakY = 22 * y;
+  const boy = 0.7 + 0.3 * o,
+    si = sise(0.062);
+  koy(s, si.kok);
+  yield* sur(0.8, (t, dt, u) => {
+    si.kok.position.copy(agz);
+    si.kok.position.y += (gu.h * 0.3 * o + 0.08) * yum(0, 1, u);
+    si.kok.scale.setScalar(boy * zip(u));
+    si.kok.rotation.y = s.yon + 2 * u;
+  });
+  s.isr.at("yildiz", si.kok.position.clone().add(V(0.05, 0.12, 0)), { v: V(0.05, 0.16, 0), boy: 0.05, omur: 1.1 });
+  yield* sepete(s, si.kok, "sut", boy);
+  yield* sur(0.4, (t, dt, u) => gu.kok.scale.setScalar(max(0.001, o * yum(1, 0, u))));
+  kaldir(s, gu.kok);
+  h.bakY = 0;
+  yield* s.sevin();
+}
+
 export const CIFTLIK = {
   araba: (s) => arabaCek(s, { koy, kaldir, sepete }),
   *sut(s) {
+    if (s.can.evre() < 1) return yield* yavruSut(s);
     const y = yield* durus(s, 1.28),
       m = MEME[s.id],
       o = s.olc,
@@ -481,7 +812,8 @@ export const CIFTLIK = {
     kv.kalan(0);
     koy(s, kv.kok);
     koy(s, tb.kok);
-    kv.kok.rotation.y = tb.kok.rotation.y = s.yon + (y > 0 ? 0 : PI);
+    kv.kok.rotation.set(0, s.yon, 0, "YXZ");
+    tb.kok.rotation.y = s.yon;
     kv.kok.scale.setScalar(0.001);
     tb.kok.scale.setScalar(0.001);
     h.sagYan = y;
@@ -517,8 +849,8 @@ export const CIFTLIK = {
         if (!a.visible) return;
         // çapraz iki meme; yarısında öteki çapraza geçilir
         const x = (i ? -1 : 1) * (u < 0.5 || h.memeUc ? 1 : -1) * m.x,
-          [uy, uz] = m.uc[i],
-          p = govdede(s, V(x, uy - (h.memeUc ? 0.005 * b : 0), uz)),
+          [uy, uz, kx] = memeUcu(s, i),
+          p = govdede(s, V(x * kx, uy - (h.memeUc ? 0.005 * b : 0), uz)),
           e = yerde(s, x * 0.5, m.z + (uz - m.z) * 0.6, kv.y),
           d = p.clone().sub(e),
           L = d.length(),
@@ -543,18 +875,69 @@ export const CIFTLIK = {
     kaldir(s, ...ip);
     h.memeUc?.forEach((f) => f(0));
     kv.kalan(0.88);
-    // kova dışarı alınır, içinden dolu şişe çıkar
-    yield* sur(0.9, (t, dt, u) => kY(y * dis * 0.94 * yum(0, 1, u), m.z));
-    h.bakY = 26 * y;
+    // kova dışarı alınır; süt taburedeki şişeye dökülür, kapağı kapanır
     const boy = 0.7 + 0.3 * o,
       si = sise(0.062),
-      a = kv.kok.position.clone();
+      sy = yerde(s, y * dis, m.tz, tb.h),
+      agz = sy.clone().add(V(0, si.b * boy * 0.96, 0)),
+      ileri = V(sin(s.yon), 0, cos(s.yon)),
+      ust = V(),
+      on = V(),
+      // eğik kova: ağzının kenarı e noktasında durur
+      dok = (e, a) => {
+        ust.set(0, cos(a), 0).addScaledVector(ileri, sin(a));
+        on.set(0, -sin(a), 0).addScaledVector(ileri, cos(a));
+        kv.kok.position
+          .copy(e)
+          .addScaledVector(ust, -m.h * o)
+          .addScaledVector(on, -m.r * o);
+        kv.kok.rotation.x = a;
+      },
+      dudak = agz
+        .clone()
+        .add(V(0, 0.045, 0))
+        .addScaledVector(ileri, -0.004),
+      E = V(),
+      D = V();
+    si.doldur(0);
+    si.kapat(0);
     koy(s, si.kok);
-    yield* sur(0.75, (t, dt, u) => {
-      kv.kalan(0.88 * (1 - 0.8 * yum(0, 0.8, u)));
-      si.kok.position.set(a.x, a.y + m.h * o * 0.35 + (m.h * o * 0.8 + 0.12) * yum(0, 1, u), a.z);
-      si.kok.scale.setScalar(boy * zip(u));
-      si.kok.rotation.y = s.yon + 2 * u;
+    si.kok.position.copy(sy);
+    si.kok.rotation.y = s.yon;
+    yield* sur(0.9, (t, dt, u) => {
+      kY(y * dis * 0.94 * yum(0, 1, u), m.z);
+      si.kok.scale.setScalar(boy * zip(max(0, u * 2 - 1)));
+    });
+    h.bakY = 26 * y;
+    D.copy(kv.kok.position)
+      .addScaledVector(V(0, 1, 0), m.h * o)
+      .addScaledVector(ileri, m.r * o); // kovanın kenarı yerdeyken
+    yield* sur(0.95, (t, dt, u) => {
+      const e = yum(0, 1, u),
+        a = 0.3 * yum(0.45, 1, u);
+      dok(E.lerpVectors(D, dudak, e).add(V(0, 0.05 * o * sin(PI * e), 0)), a);
+      kv.egik(0.88, a);
+    });
+    const dk = koy(s, ag(new T.CylinderGeometry(0.0052, 0.0044, 1, 10).translate(0, -0.5, 0), sm));
+    dk.visible = false;
+    yield* sur(2.3, (t, dt, u) => {
+      const a = 0.3 + 0.62 * yum(0, 0.85, u);
+      dok(dudak, a);
+      const ak = kv.egik(0.88, a),
+        dolu = yum(0.08, 0.97, u) * 0.96,
+        dip = sy.y + si.doldur(dolu) * boy;
+      dk.visible = ak;
+      const L = dudak.y - dip;
+      dk.position.copy(dudak).addScaledVector(ileri, 0.004);
+      dk.scale.set(yum(1, 0.9, u) * (0.9 + 0.1 * sin(t * 31)), L * yum(0.04, 0.12, u), yum(1, 0.9, u));
+    });
+    kaldir(s, dk);
+    yield* sur(0.8, (t, dt, u) => {
+      const e = yum(0, 1, u),
+        a = 0.92 * (1 - yum(0, 0.7, u));
+      dok(E.lerpVectors(dudak, D, e).add(V(0, 0.05 * o * sin(PI * e), 0)), a);
+      kv.egik(0.42, a);
+      si.kapat(yum(0.35, 0.8, u));
     });
     s.isr.at("yildiz", si.kok.position.clone().add(V(0.05, 0.12, 0)), { v: V(0.05, 0.16, 0), boy: 0.05, omur: 1.1 });
     yield* sepete(s, si.kok, "sut", boy);
@@ -752,6 +1135,9 @@ export const HAL = {
     yield* s.oyna("silkin", 1.8);
   },
   *tosla(s) {
+    // top yakınsa boşluğa değil topa toslar
+    const t = s.esyalar.top;
+    if (t && !t.tutuk && hypot(t.p.x - s.ev.x, t.p.z - s.ev.z) < s.menzil() * 0.8) return yield* s.topOyna(2);
     yield* s.don(s.yandan(1.2));
     yield* s.oyna("durt", 2.2);
     yield* s.oyna("yanZip", 2.4);

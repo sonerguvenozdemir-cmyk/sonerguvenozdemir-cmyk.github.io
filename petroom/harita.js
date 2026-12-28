@@ -70,6 +70,8 @@ export class Harita {
     if (this.zemin == null || u > MENZIL) return;
     const h = y - this.zemin;
     if (h < -0.25 - u * 0.05) return;
+    // tanınan kişi yürüyüp gider: ölçülen gövdesi kalıcı engel yazılmaz, yeri ayrı katmanda izlenir
+    if (h > 0.06 && this.kisi?.some((k) => hypot(k.x - x, k.z - z) < k.en / 2 + 0.2)) return;
     const c = this.hucre(x, z);
     this.eski(c, an);
     if (h < 0.045 + 0.02 * u) {
@@ -211,9 +213,51 @@ export class Harita {
     }
     c.t = an;
   }
+  /* -- tanınan eşyalar (nesne.js): ayak izleri ayrı katmanda durur, liste değişince baştan yazılır -- */
+  nesneKoy(L) {
+    const N = new Map();
+    for (const o of L) {
+      const s = sin(o.yon),
+        c = cos(o.yon),
+        R = hypot(o.en, o.der) / 2 + HUCRE;
+      for (let x = (floor((o.x - R) / HUCRE) + 0.5) * HUCRE; x <= o.x + R; x += HUCRE)
+        for (let z = (floor((o.z - R) / HUCRE) + 0.5) * HUCRE; z <= o.z + R; z += HUCRE) {
+          const dx = x - o.x,
+            dz = z - o.z;
+          if (o.yuv ? hypot(dx, dz) > o.en / 2 : abs(dx * c - dz * s) > o.en / 2 || abs(dx * s + dz * c) > o.der / 2) continue;
+          const k = this.k(x, z),
+            e = N.get(k);
+          if (!e || e.y < o.boy) N.set(k, { y: o.boy, oynar: !!o.oynar });
+        }
+    }
+    this.N = N.size ? N : null;
+    this.kisi = L.filter((o) => o.oynar);
+    this.surum++;
+  }
+  // f içinde kişiler engel sayılmaz: çocuk yanından geçince mama kabı kaçmaz
+  yalnizEsya(f) {
+    this.kisisiz = true;
+    try {
+      return f();
+    } finally {
+      this.kisisiz = false;
+    }
+  }
+  // televizyonların üstü, sonra ölçülen yüksek yerler; televizyonun üstü ölçüldüyse yükseklik ölçüden alınır
+  konaklar(L) {
+    const T = (this.tvL || []).map((t) => {
+      const e = L.find((q) => q.ince && hypot(q.x - t.x, q.z - t.z) < 0.4 && abs(q.y - t.y) < 0.25);
+      return e ? { ...e, tv: true } : { tv: true, x: t.x, z: t.z, y: t.y, yon: t.yon, ince: true };
+    });
+    return [...T, ...L.filter((q) => T.every((t) => t.x !== q.x || t.z !== q.z))];
+  }
   // 1 engel, 0 boş, .5 bilinmiyor
   bak(x, z, alt = 0) {
-    const c = this.H.get(this.k(x, z));
+    const k = this.k(x, z),
+      c = this.H.get(k),
+      n = this.N?.get(k);
+    // tanınan eşya: ölçen telefonun açıkça boş gördüğü yer dışında engeldir
+    if (n && n.y > alt && !(n.oynar && this.kisisiz) && (n.oynar || this.sabit || !c || c.b < 4 || c.e > 1)) return 1;
     if (!c) return 0.5;
     if (c.e >= 3 && c.e > c.b * 0.6 && c.y > alt) return 1;
     return c.b >= 1.5 ? 0 : 0.5;

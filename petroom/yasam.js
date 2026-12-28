@@ -68,7 +68,10 @@ export const HUNER = {
   koyun: [{ ad: "yun", urun: "yun", sure: 30 }],
   at: [{ ad: "araba" }],
   kartal: [{ ad: "kon" }, { ad: "ucus" }, { ad: "dalis" }],
-  tavuk: [{ ad: "yumurta", urun: "yumurta", sure: 8, evre: 1 }],
+  tavuk: [
+    { ad: "yumurta", urun: "yumurta", sure: 8, evre: 1 },
+    { ad: "civciv", evre: 2 },
+  ],
   kopek: [{ ad: "pati" }, { ad: "getir" }],
   tavsan: [{ ad: "hopla" }],
   fil: [{ ad: "sula" }],

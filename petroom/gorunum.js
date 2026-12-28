@@ -16,6 +16,8 @@ export const GOR = {
   los: { value: new T.Color(1, 1, 1) }, // ışıktan etkilenmeyen işaretlerin (kalp, balon, etiket, halka) ve su yansımasının odaya göre gücü
   kenar: { value: new T.Color(0, 0, 0) }, // loş odada gövdenin kenarına vuran çok hafif ışık: siyah hayvan da seçilir
   tuyA: { value: 1 }, // tüy dokusunun gücü, 0 iken hiç okunmaz
+  zem: { value: new T.Color(0.2, 0.17, 0.13) }, // yerden yansıyan ışığın rengi x gücü
+  zemY: { value: V(0, 1, 0) }, // yerin yüksekliği, 1 / hayvanın boyu, değme gücü
   kabuk: 0, // tüy kabuğu sayısı (kalite basamağı yazar)
 };
 export const kartIsigi = () => {
@@ -178,7 +180,7 @@ function kil() {
   KIL.minFilter = T.LinearMipmapLinearFilter;
   KIL.magFilter = T.LinearFilter;
   KIL.generateMipmaps = true;
-  KIL.anisotropy = 2;
+  KIL.anisotropy = 4;
   KIL.unpackAlignment = 1;
   KIL.needsUpdate = true;
   return KIL;
@@ -186,8 +188,15 @@ function kil() {
 /* kameranın görüntüsüne uyum: parlak yerler fotoğraftaki gibi yumuşar, loş odada ince gren. odaya() her malzemeye ekler */
 export const TON =
   "uniform vec3 los,kenar;uniform float esA;uniform float grenA,grenT;float grenS(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031+grenT);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\n" +
-  "vec3 tonla(vec3 c){vec3 q=max(c-.72,0.);c=min(c,.72)+.28*q/(q+.28);if(grenA>0.){float n=grenS(floor(gl_FragCoord.xy*.7))+grenS(floor(gl_FragCoord.yx*.7)+71.)-1.;c+=n*grenA*(.35+.65*sqrt(max(0.,1.-c.g)));}return max(c,0.);}\n";
-export const TON_U = { grenA: GOR.gren, grenT: GOR.an, los: GOR.los, kenar: GOR.kenar, esA: GOR.tuyA };
+  "vec3 tonla(vec3 c){vec3 q=max(c-.72,0.);c=min(c,.72)+.28*q/(q+.28);if(grenA>0.){float n=grenS(floor(gl_FragCoord.xy*.7))+grenS(floor(gl_FragCoord.yx*.7)+71.)-1.;c+=n*grenA*(.35+.65*sqrt(max(0.,1.-c.g)));}return max(c,0.);}\n" +
+  // telefon kamerasında tam siyah yoktur, uzaktaki şeyin karşıtlığı biraz azalır
+  "vec3 pusla(vec3 c,float u){return mix(c,vec3(.42)*los,.014+.02*smoothstep(.8,5.,u));}\n" +
+  // gövdenin kıyısına uzaklık (ekran noktası): son nokta yumuşar
+  "float kiyi(vec3 n,vec3 v){float a=abs(dot(n,v));return .72+.28*smoothstep(0.,1.,a/(1.6*fwidth(a)+1e-4));}\n";
+/* hayvanın alt yanı: yerin rengi karna, çeneye ve ayaklara hafifçe vurur, yere değen yer kararır */
+export const YANSI =
+  "uniform vec3 zem,zemY;varying float yerY;vec3 yansi(vec3 c,vec3 r,vec3 n){float a=.5-.5*inverseTransformDirection(n,viewMatrix).y,h=max(0.,yerY-zemY.x)*zemY.y;return c*(1.-.42*zemY.z*exp(-h*26.)*(.35+.65*a))+r*zem*(.34*a*a*exp(-h*2.2));}\n";
+export const TON_U = { grenA: GOR.gren, grenT: GOR.an, los: GOR.los, kenar: GOR.kenar, esA: GOR.tuyA, zem: GOR.zem, zemY: GOR.zemY };
 /* eşyanın yüzeyi: düz boyalı oyuncak gibi durmasın diye renk biraz soluk, yer yer koyu açık; kopyaların her biri ayrı tonda. Küçük basamakta (esA=0) leke hesabı yok */
 export const YUZEY_V = "varying vec4 vEs;\n";
 export const YUZEY_VK = `#include <begin_vertex>
@@ -468,7 +477,7 @@ function gozAc(G) {
       b = M.getY(i),
       c = M.getZ(i),
       kas = Math.exp(-(((Math.abs(x) - 0.049) / 0.017) ** 2) - ((y - 0.424) / 0.012) ** 2) * (z > 0.79 ? 1 : 0),
-      k = b < 0 ? 0.08 + 0.3 * yum(0.049, 0.06, Math.abs(x)) : 0.1,
+      k = b < 0 ? 0.19 + 0.21 * yum(0.049, 0.06, Math.abs(x)) : 0.14,
       dx = -a * k,
       dy = -b * k + 0.0028 * kas,
       dz = -c * k - 0.001 * kas;
@@ -602,14 +611,14 @@ gl_FragColor=vec4(k,0.);
 /* modelinde göz kapağı olmayanlar (geyik, deve, zürafa, fil): deri renginde ince bir kapak yukarıdan iner, ucunda kirpik çizgisi durur.
    en, ust, alt, kab: yarı eni, üst ve alt boyu, kabarıklığı (göz yarıçapı katı); renk: kapak derisi */
 const KAPAK = {
-  geyik: { en: 1.5, ust: 1.05, alt: 0.85, kab: 0.34, renk: "#80552f" },
-  deve: { en: 1.4, ust: 1.0, alt: 0.8, kab: 0.42, renk: "#3d3127" },
-  zurafa: { en: 1.45, ust: 1.05, alt: 0.85, kab: 0.42, renk: "#79604a" },
-  fil: { en: 1.85, ust: 1.0, alt: 0.85, kab: 0.45, renk: "#574c43" },
+  geyik: { en: 1.5, ust: 1.05, alt: 0.85, kab: 0.34, renk: "#c08a55" },
+  deve: { en: 1.4, ust: 1.0, alt: 0.8, kab: 0.42, renk: "#4c3f33" },
+  zurafa: { en: 1.45, ust: 1.05, alt: 0.85, kab: 0.42, renk: "#c4ad90" },
+  fil: { en: 1.95, ust: 1.6, alt: 0.85, kab: 0.45, renk: "#685b4f" },
 };
 function kapakTak(h, a, gz, K, ek) {
-  const N = 12,
-    S = 8,
+  const N = 16,
+    S = 14,
     n = (N + 1) * (S + 1),
     G = new T.BufferGeometry(),
     P = new T.BufferAttribute(new Float32Array(n * 6), 3),
@@ -628,7 +637,20 @@ function kapakTak(h, a, gz, K, ek) {
       for (let j = 0; j <= N; j++) {
         const o = e * n + i * (N + 1) + j;
         // kenara doğru koyulaşır, en ucu kirpiktir
-        c.copy(d).multiplyScalar(i === S ? 0.08 : i === S - 1 ? 0.4 : 0.92 + 0.12 * Math.sin((i / S) * Math.PI));
+        const u = i / S,
+          s = Math.abs((j / N) * 2 - 1),
+          // göz çukuruna karışan üst kenar ve köşeler, derinin iki kıvrımı, ince lekesi
+          kiv = 1 - 0.34 * Math.exp(-(((u - 0.24 - 0.1 * s * s) / 0.05) ** 2)) - 0.2 * Math.exp(-(((u - 0.46 - 0.08 * s * s) / 0.045) ** 2)),
+          leke = 0.95 + 0.1 * Math.abs((Math.sin(i * 12.9 + j * 78.2 + e) * 43.7) % 1);
+        c.copy(d).multiplyScalar(
+          i >= S - 1
+            ? 0.07
+            : i === S - 2
+              ? 0.16
+              : i === S - 3
+                ? 0.5
+                : (0.6 + 0.48 * Math.sin(Math.min(1, u * 1.5 + 0.12) * Math.PI * 0.5)) * (1 - 0.45 * s ** 4) * kiv * leke,
+        );
         C.set([c.r, c.g, c.b], o * 3);
         if (i < S && j < N) I.push(o, o + N + 1, o + 1, o + 1, o + N + 1, o + N + 2);
       }
@@ -673,7 +695,7 @@ export function gorunum(h, id = h.id) {
     const M = g.material;
     if (!M.isMeshStandardMaterial || M.name === "goz") continue;
     if (id === "kopek" && g.isSkinnedMesh) gozAc(g.geometry);
-    if (id === "geyik") dikis(g.geometry, 4);
+    if (id === "geyik" || id === "penguen") dikis(g.geometry, id === "penguen" ? 3 : 4);
     if (g.isSkinnedMesh) g.userData.dikis = dikisBirles(g);
     if (M.name === "yele" || M.name === "hav") M.roughness = M.name === "hav" ? 0.95 : 0.7;
     else M.roughness = a.puru;

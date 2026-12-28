@@ -209,6 +209,7 @@ function araba() {
   const sp = sepet(0.15);
   sp.kok.position.set(0, y0 + 0.011, 0);
   birlestir(k).add(birlestir(oklar), te0, te1, sp.kok);
+  k.userData.araba = 1;
   return { kok: k, te, sp, oklar };
 }
 
@@ -346,22 +347,83 @@ function* sur(sure, fn) {
     return t >= sure;
   };
 }
+const G = [
+  // atın ortasından uzaklık, yarıçap
+  [0.75, 0.13],
+  [0.4, 0.2],
+  [0, 0.22],
+  [-0.4, 0.22],
+  [-0.95, 0.27],
+  [-1.2, 0.27],
+];
+// at ve araba bu yerde dururken eşyaya, duvara ne kadar değer (0: hiç)
+function engel(s, px, pz, yon) {
+  const o = s.olc,
+    H = s.cevre.harita?.();
+  let c = 0;
+  for (const [q, r0] of G) {
+    const x = px + sin(yon) * q * o,
+      z = pz + cos(yon) * q * o,
+      r = r0 * o + 0.03;
+    for (const ad of ["kap", "su", "havuz", "basamak", "tunel", "cicek"]) {
+      const e = s.esyalar[ad];
+      if (e) c += max(0, s.icinde(e, x, z, r)[0]) * 9;
+    }
+    if (H?.kapali(x, z, r)) c += 0.8;
+  }
+  return c;
+}
+// parmakla gösterilen yere: önce kavis, sonra düz; hiçbir yere değmeden en yakına varan yol (yoksa null)
+function hedefSec(s, ax, az, yon0, p) {
+  const o = s.olc,
+    L = AR.L * o,
+    A = 0.12 * o,
+    d0 = hypot(p.x - ax - sin(yon0) * L, p.z - az - cos(yon0) * L),
+    m = max(s.menzil() + 0.25, hypot(p.x - s.ev.x, p.z - s.ev.z) + 0.7);
+  let iyi = null;
+  // bir adım ilerler; değerse ya da odadan uzaklaşırsa null
+  const adim = (S, w) => {
+      const yon = S.yon + w * A,
+        x = S.x + sin((S.yon + yon) / 2) * A,
+        z = S.z + cos((S.yon + yon) / 2) * A,
+        px = x + sin(yon) * L,
+        pz = z + cos(yon) * L;
+      if (hypot(px - s.ev.x, pz - s.ev.z) > m || engel(s, px, pz, yon) > max(0.001, S.e)) return null;
+      return { x, z, yon, u: S.u + A, e: 0, q: hypot(p.x - px, p.z - pz) };
+    },
+    say = (S, P) => {
+      const c = S.q + P.reduce((n, [u, w]) => n + u * (0.05 + 0.05 * abs(w * o)), 0) / o;
+      if (!iyi || c < iyi.c) iyi = { c, q: S.q, P };
+    },
+    duz = (S, P) => {
+      // kavisten sonra düz: hedefe yaklaştıkça sürer
+      const u0 = S.u;
+      for (let q = 99, n = 0; S && S.q < q && n < 26; n++) {
+        q = S.q;
+        S = adim(S, 0);
+        if (S) say(S, [...P, [S.u - u0, 0]]);
+      }
+    },
+    B = { x: ax, z: az, yon: yon0, u: 0, q: d0, e: engel(s, ax + sin(yon0) * L, az + cos(yon0) * L, yon0) + 0.02 };
+  duz(B, []);
+  for (const w of [0.3, -0.3, 0.6, -0.6, 1, -1, 1.35, -1.35]) {
+    let S = B;
+    for (let n = 1; n <= 20 && S; n++) {
+      S = adim(S, w / o);
+      if (!S) break;
+      const P = [[S.u, w / o]];
+      say(S, P);
+      if (n % 3 === 0) duz(S, P);
+    }
+  }
+  return iyi && iyi.q < max(0.4 * o, d0 * 0.55) ? iyi.P : null;
+}
 // arabayla birlikte sığacağı yol: eşyaya ve duvara değmeyen, çocuğa yandan görünen
 function yolSec(s) {
   const o = s.olc,
     L = AR.L * o,
-    H = s.cevre.harita?.(),
     k = s.cevre.goz(),
-    b = atan2(k.x - s.ev.x, k.z - s.ev.z),
-    G = [
-      // atın ortasından uzaklık, yarıçap
-      [0.75, 0.13],
-      [0.4, 0.2],
-      [0, 0.22],
-      [-0.4, 0.22],
-      [-0.95, 0.27],
-      [-1.2, 0.27],
-    ];
+    b = atan2(k.x - s.ev.x, k.z - s.ev.z);
   let iyi = null;
   // önce çocuğa yandan görünen yollar; oda dar gelirse öbür yönler de denenir
   const dene = (A) => {
@@ -382,16 +444,7 @@ function yolSec(s) {
               for (let i = 0; i <= n; i++) {
                 const px = ax + sin(yon) * L,
                   pz = az + cos(yon) * L;
-                for (const [q, r0] of G) {
-                  const x = px + sin(yon) * q * o,
-                    z = pz + cos(yon) * q * o,
-                    r = r0 * o + 0.03;
-                  for (const ad of ["kap", "su", "havuz", "basamak", "tunel", "cicek"]) {
-                    const e = s.esyalar[ad];
-                    if (e) c += max(0, s.icinde(e, x, z, r)[0]) * 9;
-                  }
-                  if (H?.kapali(x, z, r)) c += 0.8;
-                }
+                c += engel(s, px, pz, yon);
                 c += max(0, hypot(px - s.ev.x, pz - s.ev.z) - s.menzil()) * 2;
                 P.push({ x: px, z: pz, yon });
                 ax -= (sin(yon) * u) / n;
@@ -423,6 +476,8 @@ export function* arabaCek(s, { koy, kaldir, sepete }) {
     MK = new T.Matrix4();
   koy(s, A.kok);
   koy(s, kk);
+  s.arabada = true;
+  s.arabaHedef = null;
   kk.matrixAutoUpdate = false;
   let yon = s.yon,
     ax = s.pos.x - sin(yon) * L,
@@ -457,44 +512,54 @@ export function* arabaCek(s, { koy, kaldir, sepete }) {
   yield* s.bekle(0.25);
   yield* sur(0.6, (t, dt, u) => (aZip = zip(u)));
   yield* s.bekle(0.4);
-  // çeker: önce boynunu indirip yüklenir, araba ağır ağır hızlanır
-  const hiz = s.hiz0 * 0.95,
-    sure = q.u / hiz + 2.6;
-  s.oynat("arabaCek", sure);
-  let yol = 0,
-    v = 0;
-  yield* s.bekle(0.35);
-  yield (dt) => {
-    const kal = q.u - yol,
-      hd = min(hiz, 0.05 + 1.5 * kal) * (kal > 0.004 ? 1 : 0);
-    v += (hd - v) * (1 - exp(-dt * (hd > v ? 2.2 : 9)));
-    const d = min(kal, v * dt),
-      w = d * q.w;
-    yol += d;
-    yon += w / 2;
-    ax += sin(yon) * d;
-    az += cos(yon) * d;
-    yon += w / 2;
-    A.te.forEach((t, i) => {
-      const y = i ? -1 : 1; // dıştaki tekerlek daha çok döner
-      t.rotation.x += (y * (d - y * w * AR.iz * o)) / (AR.r * o);
-    });
-    s.pos.x = ax + sin(yon) * L;
-    s.pos.z = az + cos(yon) * L;
-    s.yon = yon + max(-0.09, min(0.09, q.w * L * 0.4)) * min(1, v / (hiz * 0.6));
-    if (top && !top.tutuk) {
-      // yoldaki top yana itilir
-      const x = top.p.x - ax,
-        z = top.p.z - az,
-        r = 0.3 * o + top.r;
-      if (hypot(x, z) < r) {
-        const y = sign(x * cos(yon) - z * sin(yon)) || 1;
-        top.v.x += (cos(yon) * y * 0.8 - top.v.x) * min(1, dt * 10);
-        top.v.z += (-sin(yon) * y * 0.8 - top.v.z) * min(1, dt * 10);
+  // çeker: önce boynunu indirip yüklenir, araba ağır ağır hızlanır; P: [uzunluk, kavis] parçaları
+  const hiz = s.hiz0 * 0.95;
+  let sap = 0;
+  function* cek(P) {
+    const U = P.reduce((n, q) => n + q[0], 0);
+    s.oynat("arabaCek", U / hiz + 2.6);
+    let yol = 0,
+      v = 0;
+    yield* s.bekle(0.35);
+    yield (dt) => {
+      let i = 0,
+        n = P[0][0];
+      while (yol >= n - 1e-6 && i < P.length - 1) n += P[++i][0];
+      const kav = P[i][1],
+        kal = U - yol,
+        hh = hiz / (1 + 0.8 * abs(kav * L)), // dar kavisi ağır alır
+        hd = min(hh, 0.05 + 1.5 * kal) * (kal > 0.004 ? 1 : 0);
+      v += (hd - v) * (1 - exp(-dt * (hd > v ? 2.2 : 9)));
+      const d = min(kal, v * dt),
+        w = d * kav;
+      yol += d;
+      yon += w / 2;
+      ax += sin(yon) * d;
+      az += cos(yon) * d;
+      yon += w / 2;
+      A.te.forEach((t, i) => {
+        const y = i ? -1 : 1; // dıştaki tekerlek daha çok döner
+        t.rotation.x += (y * (d - y * w * AR.iz * o)) / (AR.r * o);
+      });
+      s.pos.x = ax + sin(yon) * L;
+      s.pos.z = az + cos(yon) * L;
+      sap += (max(-0.09, min(0.09, kav * L * 0.4)) * min(1, v / (hiz * 0.6)) - sap) * (1 - exp(-dt * 6));
+      s.yon = yon + sap;
+      if (top && !top.tutuk) {
+        // yoldaki top yana itilir
+        const x = top.p.x - ax,
+          z = top.p.z - az,
+          r = 0.3 * o + top.r;
+        if (hypot(x, z) < r) {
+          const y = sign(x * cos(yon) - z * sin(yon)) || 1;
+          top.v.x += (cos(yon) * y * 0.8 - top.v.x) * min(1, dt * 10);
+          top.v.z += (-sin(yon) * y * 0.8 - top.v.z) * min(1, dt * 10);
+        }
       }
-    }
-    return yol >= q.u - 0.004;
-  };
+      return yol >= U - 0.004;
+    };
+  }
+  yield* cek([[q.u, q.w]]);
   yield* s.bekle(0.5);
   // geldi: çocuğa bakar, kişner; sepet arabadan kalkıp ekrana gelir
   s.bak3();
@@ -524,10 +589,39 @@ export function* arabaCek(s, { koy, kaldir, sepete }) {
     },
     boy,
   );
+  // koşumlu bekler: çocuk yerde bir yer gösterirse arabayı oraya çeker
+  let yaya = null;
+  for (let n = 0; n < 6; n++) {
+    let t = 0;
+    s.oynat("kulak", 2);
+    yield (dt) => s.arabaHedef || (t += dt) > (n ? 4 : 5.5);
+    const p = s.arabaHedef;
+    s.arabaHedef = null;
+    if (!p) break;
+    h.bakY = 0;
+    s.isr.at("yildiz", V(p.x, s.ev.y + 0.06, p.z), { v: V(0, 0.12, 0), boy: 0.07, omur: 1.4 });
+    if (hypot(p.x - s.pos.x, p.z - s.pos.z) > 0.3 * o) {
+      const P = hedefSec(s, ax, az, yon, p);
+      if (!P) {
+        yaya = p; // arabayla sığmaz: araba çözülür, at oraya kendi yürür
+        break;
+      }
+      yield* cek(P);
+      s.can.oyna(0.05);
+      yield* s.bekle(0.4);
+    }
+    s.kalp(2);
+    s.bak3();
+  }
+  s.arabada = false;
   yield* sur(0.5, (t, dt, u) => (aZip = max(0.001, yum(1, 0, u))));
   yield* sur(0.35, (t, dt, u) => (kZip = max(0.001, yum(1, 0.7, u))));
   kaldir(s, A.kok, kk);
   h.bakY = 0;
+  if (yaya) {
+    yield* s.yol(yaya.x, yaya.z, 1.1);
+    yield* s.don(s.yandan(0.7));
+  }
   yield* s.sevin();
 }
 // düğmenin resmi: havuç sepetli araba, oksuz

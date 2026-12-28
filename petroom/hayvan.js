@@ -3,6 +3,7 @@
 import * as T from "three";
 import { Kus, KUS_HAREKET } from "./kus.js";
 import { gorunum, kartIsigi } from "./gorunum.js";
+import { DINAMIK, sinirla } from "./dinamik.js";
 const { sin, cos, abs, min, max, PI, hypot, sqrt, sign, floor } = Math,
   D = PI / 180,
   TAU = 2 * PI;
@@ -182,7 +183,7 @@ export const AYAR = {
     soluk: 0.012,
     yeEi: 0,
     // hortumun kıvrımı (h0 h1 h2): kaptan alır, ağzına götürür, yukarı püskürtür, öne uzatır
-    hor: { kap: [-0.3, -4.6, 6.8], agiz: [-1.9, 83, -72.7], yukari: [-26.9, 44.2, -6.3], saksi: [-3.7, -20.3, 12.7] },
+    hor: { kap: [-0.3, -4.6, 6.8], agiz: [-1.9, 83, -72.7], yukari: [-26.9, 44.2, -6.3], saksi: [-5.6, -19.5, 13.5] },
     ayakta: [6, 6, 0],
     boy: 1.2,
     on: 0,
@@ -458,6 +459,8 @@ const ayakAc = (k, h, p) => {
   });
 };
 // ağzı yere indirir: boynu uzun hayvanda her eklemin payı ayrıdır (yeP), ötekilerde by yeter. a 0..1
+// hoşnutken boyun, baş, kulak, çene
+const HOS = { fil: [7, -4, 9, 5], zurafa: [44, -30, 13, 2], deve: [26, -22, 12, 7], geyik: [12, -13, 15, 2] };
 const hortumla = (k, h, ad, a) => {
   const L = h.a.hor[ad];
   k.h0 += L[0] * a;
@@ -490,6 +493,18 @@ const indir = (k, h, a, p = a) => {
   k.sk = max(k.sk, min(1, a * 1.3));
   ayakAc(k, h, p);
   return true;
+};
+// sıçrama: çömelir, havada kalışı yüksekliğinden gelir (serbest düşüş), inince yaylanır. P: bir sekmenin süresi, t0: çömelme (sn)
+// y: gövdenin yüksekliği (bacak boyu), v: havadaki payı 0..1 (yerdeyken 0 ya da 1), f: 0..1 yükseliş
+const sekme = (h, u, n, s, t0, en = 1) => {
+  const P = s / n,
+    q = kes(min(u, 0.9999) * n) * P,
+    A = min(h.dn.zip, 0.4) * en,
+    Ta = sqrt((8 * A * h.H) / 9.8),
+    v = min(1, max(0, (q - t0) / Ta)),
+    f = 4 * v * (1 - v),
+    ini = q - t0 - Ta;
+  return { v, f, y: q < t0 ? -0.09 * sin((PI * q) / t0) : ini > 0 ? -0.08 * sin(PI * min(1, ini / min(0.3, P - t0 - Ta))) : A * f, A };
 };
 export const HAREKET = {
   bak: (k, u, z, t, h) => {
@@ -585,16 +600,13 @@ export const HAREKET = {
     k.kd += 14 * dal(t * 2.2) * a;
   },
   zipla: (k, u, z, t, h) => {
-    const n = 2,
-      q = kes(u * n),
-      a = q < 0.22 ? -sin((PI * q) / 0.22) * 0.1 : q < 0.72 ? sin((PI * (q - 0.22)) / 0.5) * 0.3 : -sin((PI * (q - 0.72)) / 0.28) * 0.09;
-    k.y += a;
-    if (a > 0) {
-      for (const e of k.a) e[1] += a * 0.82;
-      k.ei -= 5 * dal((q - 0.22) / 0.5);
-    }
+    const { y, v, f, A } = sekme(h, u, 2, t / max(u, 1e-4), 0.24);
+    k.y += y;
+    // önce ön ayaklar kalkar, önce onlar iner
+    k.a.forEach((e, j) => (e[1] += A * (j < 2 ? 0.95 : 0.8) * f));
+    k.ei -= 5 * dal(v) * yum(0, 0.3, A);
     k.by -= 8 * z;
-    k.ku += (14 * a) / 0.3;
+    k.ku += 14 * f;
     k.kd += 26 * dal(t * 2.6) * z;
     k.kk += 12 * z;
   },
@@ -798,6 +810,46 @@ export const HAREKET = {
     k.hy += 5 * dal(t * 0.31) * z;
     k.h2 += 3 * dal(t * 0.42) * z;
     k.kd += 16 * dal(t * 0.5) * z;
+  },
+  // sevilince hoşnutluk: göz süzülür, baş çocuğa uzanır, kulak gevşer. fil hortumunu kaldırıp selam verir, zürafa ve deve başını çocuğun boyuna indirir
+  hosnut: (k, u, z, t, h) => {
+    const [by, bas, ku, c] = HOS[h.id],
+      a = ara(u, 0, 0, 0.24, 1, 0.8, 1, 1, 0),
+      s = dal(t * 0.36);
+    k.sk = max(k.sk, a);
+    k.by += (by + 2 * dal(t * 0.29)) * a;
+    k.bas += bas * a;
+    k.bx += (7 + 5 * s) * a * h.yan;
+    k.bz += 4 * dal(t * 0.27) * a;
+    k.ku += (ku + 3 * dal(t * 0.5)) * a;
+    k.c += c * (0.5 + 0.5 * dal(t * 0.9)) * a;
+    k.go = max(k.go || 0, 0.72 * ara(u, 0.1, 0, 0.3, 1, 0.78, 1, 0.92, 0));
+    k.kd += 18 * dal(t * 0.9) * a;
+    k.yt += 1.1 * s * a;
+    if (h.id === "zurafa") {
+      const e = ara(u, 0.42, 0, 0.52, 1, 0.58, 1, 0.68, 0);
+      k.dl = max(k.dl, e);
+      k.c += 7 * e;
+    }
+    // filin hortumunun ucu kıvrılıp iki yana salınır
+    if (h.a.hor) {
+      hortumla(k, h, "agiz", 0.3 * a);
+      k.hy += 11 * dal(t * 0.45) * a;
+      k.h2 += 6 * dal(t * 0.6) * a;
+    }
+  },
+  selam: (k, u, z, t, h) => {
+    const a = ara(u, 0, 0, 0.24, 1, 0.8, 1, 1, 0),
+      b = ara(u, 0.2, 0, 0.32, 1, 0.7, 1, 0.8, 0);
+    hortumla(k, h, "yukari", a);
+    k.h2 += 14 * dal(t * 1.05) * b; // ucuyla el sallar
+    k.hy += 7 * dal(t * 0.52) * b;
+    k.by -= 7 * a;
+    k.c += 7 * a;
+    k.sk = max(k.sk, a);
+    k.ku += (9 + 9 * dal(t * 0.6)) * a;
+    k.go = max(k.go || 0, 0.5 * b);
+    k.kd += 16 * dal(t * 0.9) * z;
   },
   // zürafa: uzun diliyle dudağını, burnunu yalar
   yalan: (k, u, z, t, h) => {
@@ -1034,6 +1086,19 @@ export const HAREKET = {
     k.kd += (20 * dal(t * 0.75) + 14 * dal(t * 1.5)) * a * yum(0.2, 0.7, 0.5 + 0.5 * dal(t * 0.16));
     k.ku += 12 * max(0, dal(t * 0.8)) * a;
   },
+  // biberon emerken: boynunu uzatıp başını kaldırır, emdikçe başı oynar, kuyruğu hızlı hızlı sallanır
+  emzir: (k, u, z, t, h) => {
+    const s = t / max(u, 1e-4),
+      a = yum(0, 0.9, t) * yum(0, 0.7, s - t),
+      e = a * yum(1, 1.5, t) * yum(0.7, 1.1, s - t),
+      f = 0.5 - 0.5 * cos(TAU * t * 1.6);
+    k.by -= 6 * a - 2.4 * f * e;
+    k.bas -= 15 * a - 3 * f * e;
+    k.c += (3 + 4 * f) * e;
+    k.kd += 24 * dal(t * 2.3) * e;
+    k.ku += 10 * e;
+    k.go += 0.3 * a;
+  },
   // kırkılırken: gevşer, kaşınan yanına hafifçe yaslanır
   kirkil: (k, u, z, t, h) => {
     const s = t / max(u, 1e-4),
@@ -1055,13 +1120,10 @@ export const HAREKET = {
   yanZip: (k, u, z, t, h) => {
     const n = 3,
       i = min(n - 1, floor(u * n)),
-      q = u * n - i,
       X = [0, 0.34, -0.3, 0],
-      v = yum(0.2, 0.68, q),
-      y = q < 0.2 ? -sin((PI * q) / 0.2) * 0.09 : q < 0.7 ? sin((PI * (q - 0.2)) / 0.5) * 0.3 : -sin((PI * (q - 0.7)) / 0.3) * 0.08,
+      { y, v, f } = sekme(h, u, n, t / max(u, 1e-4), 0.2),
       x = (X[i] + (X[i + 1] - X[i]) * v) * h.yan,
-      d = sign(X[i + 1] - X[i]) * h.yan,
-      f = max(0, y) / 0.3;
+      d = sign(X[i + 1] - X[i]) * h.yan;
     k.y += y;
     k.gx += x;
     k.a.forEach((e, j) => {
@@ -1071,7 +1133,7 @@ export const HAREKET = {
     });
     k.yt -= 5 * d * f;
     k.yw += 9 * d * f;
-    k.ei += 7 * dal(yum(0.2, 0.7, q)) * -f;
+    k.ei -= 7 * dal(v) * f;
     k.by -= 10 * z;
     k.bd += 12 * d * f;
     k.bx += 10 * d * f;
@@ -1093,6 +1155,13 @@ export const HAREKET = {
     k.gz -= 0.05 * g * a;
     k.bas += (-9 + 14 * g + 2 * dal(t * 1.3) * cg) * a;
     k.bx += 8 * ara(c, 1.4, 0, 1.8, 1, 2.3, 0) * (n % 2 ? 1 : -1) * a;
+    if (h.dil && !h.olcum) {
+      // uzun dilini dala uzatır, yaprağın çevresine dolar, ağzına çeker
+      const e = ara(c, 0.35, 0, 0.95, 1, 1.25, 0.85, 1.65, 0);
+      k.dl = max(k.dl, e * a);
+      k.du = max(k.du, yum(0, 0.3, e) * a);
+      k.dx += 0.006 * dal(t * 0.7) * e;
+    }
     k.c += (13 * kp + 8 * (0.5 - 0.5 * cos(TAU * t * 1.45)) * cg) * a;
     k.cy += 3.5 * dal(t * 1.45 + 0.2) * cg * a;
     k.ku += 9 * dal(t * 0.9) * a;
@@ -1224,14 +1293,18 @@ export const HAREKET = {
       f = a * yum(0.6, 0.9, t) * yum(0.5, 0.8, s - t) * (dal(t * 0.42 - 0.1) > -0.75 ? 1 : 0.25),
       i = h.yan > 0 ? 2 : 3,
       y = i === 2 ? 1 : -1,
-      v = dal(t * 5.2),
-      q = h.a.kasi;
-    h.elY[i] = [y * q[0], q[1] + 0.022 * v * f, q[2] + 0.018 * v * f, q[3]];
+      v = dal(t * 5.2);
+    // başını o yana eğip patisine getirir; pati kulağın dibine, erişmezse boynun yanına değer
+    const e = (h.kulKem ??= h.kulak.map((q) => h.P[q].kem))[(h.M[h.P[h.kulak[0]].kem].elements[12] > 0) === (y > 0) ? 0 : 1],
+      m = h.F[e].elements;
+    h.elY[i] = [m[12] + y * 0.03, m[13] - 0.035 + 0.016 * v * f, m[14] - 0.05 + 0.014 * v * f, -0.75];
     k.el[i] += a;
-    k.yt += y * 7 * a;
-    k.bd += y * 24 * a;
-    k.bx += y * 30 * a;
-    k.by += (16 + 1.5 * v * f) * a;
+    k.by += (30 + 1.2 * v * f) * a;
+    k.bd += y * 50 * a;
+    k.bx -= y * 30 * a;
+    k.ei += 4 * a;
+    k.yt += y * 5 * a;
+    k.bas -= 6 * a;
     k.go += 0.7 * a;
     k.kd += 14 * dal(t * 1.1) * z;
   },
@@ -1311,7 +1384,7 @@ export const HAREKET = {
     if (v < 0) return;
     const e = sin(PI * v);
     k.uc += 7.6 * v * (1 - v);
-    k.ei -= 16 * dal(v * 0.5 + 0.25);
+    k.ei -= 16 * dal(v * 0.5 + 0.25) * yum(0, 0.16, v) * yum(1, 0.84, v);
     k.rz += 26 * e * y;
     k.ry += 30 * dal(v) * y;
     k.bd -= 26 * e * y;
@@ -1621,6 +1694,7 @@ export class Hayvan {
     const a = (this.a = AYAR[id]),
       sc = gltf.scene;
     this.id = a.kim || id;
+    this.dn = DINAMIK[id];
     this.s = {};
     this.t = 0;
     this.yan = 1;
@@ -1657,6 +1731,7 @@ export class Hayvan {
       q.setEffectiveWeight(0);
     }
     this.ana = this.klip.dur || this.klip.uc || null;
+    if (id === "tavsan") this.ana.setLoop(T.LoopPingPong, Infinity); // bakınma klibinin sonu başına uymaz: geri sarınca baş sıçramaz
     this.simdi = this.ana;
     if (this.ana) this.ana.setEffectiveWeight(1);
     this.mx.update(0);
@@ -1938,7 +2013,8 @@ export class Hayvan {
       M.metalness = 0;
       if (id === "tavuk") M.side = T.DoubleSide; // kuyruğunun dibinde iç yüz görünür, yoksa delik olur
       M.roughness = M.name === "goz" ? 0.12 : M.name === "yele" ? 0.62 : 0.82;
-      if (M.map) M.map.anisotropy = 4;
+      if (M.map) M.map.anisotropy = 8;
+      if (M.normalMap) M.normalMap.anisotropy = 4;
     }
     // kapağı olmayan göze (inek) ince bir kapak takılır: arkada durur, kapanınca öne döner
     this.ekKapak = [];
@@ -2090,7 +2166,7 @@ export class Hayvan {
   /* -- her karede: dt saniye. pos, yon dışarıdan değişir; ayaklar buna uyar -- */
   guncelle(dt) {
     this.t += dt;
-    this.f1hiz = max(0.02, dt * (this.a.sek || this.a.donK ? 24 : 15));
+    this.f1hiz = max(0.02, dt * (this.a.sek ? 13 : this.a.donK ? 24 : 15));
     const { a, B, H, P, Dl } = this,
       t = this.t,
       n = B.length || 4;
@@ -2138,7 +2214,8 @@ export class Hayvan {
       kd: 0,
       kk: 0,
       go: 0, // göz kısma 0..1
-      dl: 0, // zürafanın dili: 0 içeride, 1 burnuna uzanır; dx yana kayması
+      dl: 0, // zürafanın dili: 0 içeride, 1 burnuna uzanır; dx yana kayması; du: 1 öne, dala uzanır
+      du: 0,
       dx: 0,
       y: 0,
       ei: 0,
@@ -2251,13 +2328,36 @@ export class Hayvan {
     k.bd += this.bakYs;
     const dn = max(-1, min(1, this.wy / 1.4));
     this.don_ = yakla(this.don_, dn, 6, dt);
-    if (a.donK) {
-      // baş dönüşten önce gideceği yana bakar, gövde arkasından gelir
-      this.hedBd = yakla(this.hedBd || 0, max(-34, min(34, (this.hedefY || 0) * 30)), 4.5, dt);
+    const dn_ = this.dn;
+    if (dn_.on) {
+      // baş dönüşten önce gideceği yana bakar, gövde arkasından gelir, kuyruk en son
+      this.hedBd = yakla(this.hedBd || 0, max(-dn_.on, min(dn_.on, (this.hedefY || 0) * 30)), dn_.onH, dt);
       this.hedefY = 0; // her karede yeniden söylenir
-      k.bd += this.hedBd;
+      k.bd += this.hedBd * (1 - this.oturS);
     } else k.bd += 20 * this.don_ * (1 - this.oturS);
-    k.kd -= 12 * this.don_;
+    this.kdG = yakla(this.kdG || 0, this.don_, 3, dt);
+    k.kd -= 14 * this.kdG;
+    if (B.length && !a.ucan) {
+      // gövdenin ağırlığı: dönerken içe yatar, hızlanırken geride kalır, dururken öne yüklenir, dikilirken bir bacaktan ötekine geçer
+      const u = this.vx * sin(this.yon) + this.vz * cos(this.yon),
+        iv = max(-3, min(3, (u - (this.uOn ?? u)) / max(dt, 1e-4)));
+      this.uOn = u;
+      this.ivS = yakla(this.ivS || 0, iv, 5, dt);
+      this.yatD = yakla(this.yatD || 0, (Math.atan((u * this.wy) / 9.8) / D) * dn_.yat, 5, dt);
+      k.yt -= this.yatD;
+      if (!a.sek) {
+        k.ei -= 1.3 * this.ivS;
+        k.gz -= 0.012 * this.ivS;
+      }
+      this.agS = yakla(this.agS || 0, this.yw < 0.1 && !this.har.length && !this.yatis && !this.otur && this.uyku < 0.5 ? 1 : 0, 1.6, dt);
+      if (dn_.agr && this.agS > 0.01) {
+        const f = 0.055 / sqrt(max(0.3, H)),
+          q = Math.tanh(2.2 * dal(t * f)) * this.agS;
+        k.gx += dn_.agr * q;
+        k.yt -= 0.9 * q;
+        k.y -= 0.006 * abs(q);
+      }
+    }
     this.agizY = yakla(this.agizY, this.agiz, 18, dt);
     k.c += (this.id === "fil" ? 10 : this.id === "kopek" ? 28 : 15) * this.agizY;
     if (this.id === "kopek") {
@@ -2365,6 +2465,14 @@ export class Hayvan {
       this.nf = a.nefes[1] * (1 + 0.6 * us) * dal(this.nfT);
     }
     if (a.bdEn) k.bd = a.bdEn * Math.tanh(k.bd / a.bdEn);
+    if (!this.olcum && dn_.by) {
+      // eklem sınırı: hangi işler üst üste binerse binsin boyun, baş ve kuyruk doğal açısını aşmaz
+      k.by = sinirla(k.by, ...dn_.by);
+      k.bas = sinirla(k.bas, ...dn_.bas);
+      k.bd = sinirla(k.bd, -dn_.bd, dn_.bd);
+      k.kd = sinirla(k.kd, -dn_.kd, dn_.kd);
+    }
+    k.uc = min(k.uc, dn_.zip ?? 9);
     this.ucS = k.uc;
     // adım saati
     let dt2 = dt,
@@ -2400,7 +2508,7 @@ export class Hayvan {
           b.hav = 0;
           b.fl = 0;
           b.kap = 0;
-          b.pt = yw * 24 * D * yum(0.7, 1, ph / duty) * min(1, Fr * 3);
+          b.pt = yw * (a.agir ? 14 : 24) * D * yum(0.7, 1, ph / duty) * min(1, Fr * 3);
         } else {
           let sw = (ph - duty) / (1 - duty);
           if (!b.hav) {
@@ -2435,7 +2543,7 @@ export class Hayvan {
           b.kap = sekiyor
             ? yum(0, 0.22, sw) * yum(1, 0.7, sw)
             : yum(0, 0.2 + 0.16 * yw * min(1, Fr * 2.2), sw) * yum(1, 0.78 - 0.14 * yw * min(1, Fr * 2.2), sw);
-          b.pt = ara(sw, 0, b.p0, 0.28, 46 * D * ad, 0.8, 0, 0.92, -4 * D * ad, 1, 0);
+          b.pt = ara(sw, 0, b.p0, 0.28, (a.agir ? 24 : 46) * D * ad, 0.8, 0, 0.92, -4 * D * ad, 1, 0); // filin tabanı az döner
         }
       });
     }
@@ -2443,8 +2551,10 @@ export class Hayvan {
     const g = this.saat;
     if (sekiyor) {
       const q = kes(g);
-      k.y += yw * (0.12 + ara(q, 0, 0.06, 0.1, 0.0, 0.29, 0.52, 0.42, 0.62, 0.56, 0.22, 0.68, 0.0, 0.86, 0.22, 1, 0.06));
-      k.ei += yw * ara(q, 0, 5, 0.12, 1, 0.29, -10, 0.42, -7, 0.56, 6, 0.78, 15, 1, 5);
+      k.y += yw * (0.12 + ara(q, 0, 0.06, 0.1, 0.0, 0.27, 0.44, 0.37, 0.5, 0.5, 0.2, 0.62, 0.0, 0.84, 0.2, 1, 0.06));
+      const e = yw * ara(q, 0, 4, 0.12, 1, 0.27, -8, 0.37, -6, 0.5, 4, 0.6, 7, 0.78, 11, 1, 4);
+      k.ei += e;
+      k.by -= e * 0.55; // gövde yaylanır, başı düz kalır
       k.gz += yw * 0.16 * ara(q, 0, 0, 0.12, -1, 0.4, 1, 0.6, 0.6, 1, 0);
       k.ku += 12 * yw;
       k.by -= yw * 10 * ara(q, 0, 0, 0.38, -0.6, 0.72, 1, 1, 0);
@@ -2590,7 +2700,7 @@ export class Hayvan {
       m1.setPosition(v2);
       Dl[q.p].multiplyMatrices(Dl[this.bas], m1);
     }
-    if (this.dil) this.dilKur(k.dl, k.dx);
+    if (this.dil) this.dilKur(k.dl, k.dx, k.du);
     for (const g of this.ekKapak) {
       g.visible = gz > 0.02;
       g.yerel.copy(g.y0).multiply(m1.makeRotationZ(-g.yan * (0.35 + 1.0 * gz)));
@@ -2675,7 +2785,7 @@ export class Hayvan {
         b.h = max(0, q0.y - sqrt(max(0, L * L - u * u)) - hy) * b.kap;
         if (a.donK) {
           // iri hayvan ayağını yerden az kaldırır
-          const en = H * (0.09 + 0.13 * min(1, Fr * 1.6)) * (a.agir ? 0.75 : 1);
+          const en = H * (0.09 + 0.13 * min(1, Fr * 1.6)) * (a.agir ? 0.5 : 1);
           b.h = en * Math.tanh(b.h / en);
         }
       }
@@ -2935,8 +3045,9 @@ export class Hayvan {
     }
     b.f1 = f;
     b.bk = f;
-    const g = U / L;
-    b.eks = g;
+    // yetişemediği yere uzamaz: pati inerken gövdeyi bekler
+    const g = min(U / L, this.a.sek ? 1.06 : 1.12);
+    b.eks = U / L;
     this.gerilme = max(this.gerilme, abs(g - 1));
     z.copy(w).normalize();
     const he = (this.w3 ||= V());
@@ -3014,6 +3125,18 @@ export class Hayvan {
         [1.503, 0.911],
       ].map(([y, z]) => V(0, y, z)),
     );
+    // dala uzanırken: dümdüz öne çıkar, ucu yukarı kıvrılıp yaprağı sarar
+    this.dilOn = new T.CatmullRomCurve3(
+      [
+        [1.462, 0.8],
+        [1.457, 0.87],
+        [1.452, 0.92],
+        [1.449, 0.955],
+        [1.452, 0.986],
+        [1.467, 1.005],
+        [1.485, 0.997],
+      ].map(([y, z]) => V(0, y, z)),
+    );
     g.name = "dil";
     g.frustumCulled = false;
     g.visible = false;
@@ -3023,7 +3146,7 @@ export class Hayvan {
     this.govde.add(g);
     this.ag.push(g);
   }
-  dilKur(e, x) {
+  dilKur(e, x, o = 0) {
     const g = this.dil,
       P = g.geometry.attributes.position,
       N = 14,
@@ -3036,10 +3159,14 @@ export class Hayvan {
     for (let i = 0; i <= N; i++) {
       const u = i / N,
         q = uc * u,
-        w = 0.014 * sqrt(max(0, 1 - u ** 5)) * (1 - 0.25 * u) + 1e-5,
+        w = 0.014 * (1 + 0.3 * o) * sqrt(max(0, 1 - u ** 5)) * (1 - 0.25 * u) + 1e-5,
         on = yum(0.45, 1, q);
       this.dilYol.getPoint(q, p);
       this.dilYol.getTangent(q, t);
+      if (o) {
+        p.lerp(this.dilOn.getPoint(q, (this.w5 ||= V())), o);
+        t.lerp(this.dilOn.getTangent(q, this.w5), o).normalize();
+      }
       for (let j = 0; j < R; j++) {
         const a = (j / R) * TAU,
           y = 0.42 * w * sin(a) + 0.25 * w * cos(a) ** 2; // ortası oluklu

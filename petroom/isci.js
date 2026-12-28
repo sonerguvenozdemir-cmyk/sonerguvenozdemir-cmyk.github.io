@@ -264,13 +264,13 @@ export function elmaAgaci(yk) {
       y = i ? (((i * 7) % 11) / 11 - 0.42) * R * 1.7 : 0,
       q = R * 1.72 * sqrt(max(0.1, 1 - (y / (R * 1.45)) ** 2)),
       m = lokma("elma", a);
-    m.position.set(sin(b) * (i ? q : R * 1.5), yk + y, cos(b) * (i ? q : R * 1.5));
+    m.position.set(sin(b) * (i ? q : R * 2), yk + y, cos(b) * (i ? q : R * 2));
     m.rotation.y = i;
     e.kok.add(m);
     L.push(m);
   }
   golge(e.kok);
-  return { kok: e.kok, ad: "bitki", r: e.r, uz: R * 1.5, dal: L[0], boy: a * 0.34, tac: [e.kok.children[2], ...L], yk };
+  return { kok: e.kok, ad: "bitki", r: e.r, uz: R * 2, dal: L[0], boy: a * 0.34, tac: [e.kok.children[2], ...L], yk };
 }
 export function cali(yk) {
   // topraktan çatallanan böğürtlen çalısı
@@ -336,7 +336,7 @@ function* daldan(s, e, ad) {
   b.kulp.rotation.x = 1.42; // kulpu yana yatık: ağzı içine rahat girer
   s.koyEsya("bitki", e);
   s.koyEsya("sepet", b);
-  const uz = s.yapZ + e.uz;
+  const uz = s.dalUz(e.uz);
   e.kok.rotation.y = s.yanSec(e, uz, "bitki").d + PI;
   yield* durulsun(s, e, b);
   yield* s.yanas(e, uz, "bitki");
@@ -346,14 +346,16 @@ function* daldan(s, e, ad) {
     r0 = e.kok.rotation.y,
     dr = sar(s.yon + PI - r0),
     t0 = s.t,
-    KOP = 1.9;
+    KOP = s.h3.dil ? 1.2 : 1.9, // dilini dolayan önce tutar, sonra ağzına çeker
+    dy = V(0, 0, 0);
   let elde = false,
     sal = 0,
-    ts = 0;
+    ts = 0,
+    tk = 0;
   s.oynat("yaprak", 3.3 * z);
   const tut = () => {
       if (!elde) return;
-      m.position.copy(s.agizDunya());
+      m.position.lerpVectors(dy, s.agizDunya(), yum(0, s.h3.dil ? 0.45 : 0.15, (s.t - tk) / z));
       m.rotation.y = s.yon;
     },
     titre = (dt) => {
@@ -365,10 +367,12 @@ function* daldan(s, e, ad) {
   yield (dt) => {
     const t = (s.t - t0) / z;
     e.kok.rotation.y = r0 + dr * yum(0, 1.1, t);
-    if (t > 1.2 && !elde) sal = max(sal, 0.55 * yum(1.2, KOP, t));
+    if (t > KOP - 0.7 && !elde) sal = max(sal, 0.55 * yum(KOP - 0.7, KOP, t));
     if (t > KOP && !elde) {
       elde = true;
       sal = 1;
+      tk = s.t;
+      e.dal.getWorldPosition(dy);
       e.dal.visible = false;
       s.hazirMal(m);
       s.esyaKok.add(m);
@@ -613,7 +617,7 @@ export const ISCI = {
     c.sukap = max(0, c.sukap - 0.15);
     su.kalan(c.sukap);
     // saksının başına gelir, üstüne serper
-    yield* s.yanas(e, s.agizZ + e.r * 1.75, "cicek");
+    yield* s.yanas(e, s.agizZ + e.r * 2.3, "cicek");
     const sure = 5.2;
     s.oynat("serp", sure);
     const t0 = s.t;

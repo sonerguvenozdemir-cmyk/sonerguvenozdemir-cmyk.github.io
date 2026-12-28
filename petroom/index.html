@@ -1405,6 +1405,11 @@
           değiştirebilirsiniz.
         </p>
         <p>
+          Kamera açıkken koltuk, masa, televizyon gibi eşyaları telefon kendisi tanır; hayvan önlerinde durur, kartal televizyonun üstüne konar.
+          Tanıma bütünüyle telefonun içinde yapılır, görüntü hiçbir yere gönderilmez; yalnızca tanıma programı bir kez internetten iner. Yavaş
+          telefonda ya da internet yokken bu özellik kapalı kalır.
+        </p>
+        <p>
           Oda resimleri ve hayvanların durumu yalnızca bu telefonda, bu tarayıcıda durur; kendiliğinden hiçbir yere gönderilmez. Fotoğraf düğmesiyle
           çektiğiniz resim de telefonunuzda kalır; Kaydet ya da Paylaş derseniz siz çıkarırsınız. Paylaş düğmesine basarsanız hayvanın hâli ve,
           isterseniz, odanın küçük resmi bağlantının içine yazılır; bağlantı kimdeyse o görür. Tarayıcı verileri silinirse odalar da silinir. Kartal
@@ -1422,6 +1427,18 @@
         </p>
         <h3>Sesler ve modeller</h3>
         <dl id="kaynaklar"></dl>
+        <h3>Eşya tanıma</h3>
+        <p>
+          Kitaplık:
+          <a href="https://www.npmjs.com/package/@mediapipe/tasks-vision" target="_blank" rel="noopener">MediaPipe Tasks Vision 0.10.14</a>
+          , Google. Model:
+          <a href="https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0" target="_blank" rel="noopener">
+            EfficientDet-Lite0
+          </a>
+          , Google. İkisi de
+          <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">Apache Lisansı 2.0</a>
+          ile kullanılır, değiştirilmedi.
+        </p>
       </div>
     </section>
 
@@ -2946,6 +2963,7 @@
               EV.evcilYap(a, b, c, e, {
                 can: o.can,
                 hazirla: (m) => EV.odaya(m, c),
+                yavruYap: () => hayvanYap(h, EV.YAVRU[h.id]),
                 olay: (ad) => {
                   if (buOda !== o) return;
                   if (ad === "tanidi") kutla(KALP, `${h.ad} sizi artık tanıyor!`);
@@ -3037,6 +3055,7 @@
           sut: "Süt sağ",
           yun: "Yün kırp",
           yumurta: "Yumurta al",
+          civciv: "Civcivini gezdir",
           kon: "Yükseğe kon",
           ucus: "Uç",
           dalis: "Topu getir",
@@ -3107,7 +3126,8 @@
               b.dataset.is = is;
               if (im) {
                 b.append(resim(esyaRes(im)));
-                b.setAttribute("aria-label", { huner: HUNER_AD, ikram: IKRAM_AD, sepet: SEPET_AD }[tur]?.[ad] || ESYA_AD[im]);
+                const yavru = tur === "huner" && ad === "sut" && o.can.evre() < 1; // buzağı ve oğlak süt içer
+                b.setAttribute("aria-label", yavru ? "Biberon ver" : { huner: HUNER_AD, ikram: IKRAM_AD, sepet: SEPET_AD }[tur]?.[ad] || ESYA_AD[im]);
                 if (say) b.append(el("span", "adet", String(say)));
               } else {
                 b.innerHTML = AY;
