@@ -1982,6 +1982,7 @@
           ara: () => soyle([isaret("asagi"), "Telefonu yere doğru tutun"]),
           gez: () => soyle([isaret("yana"), "Yavaşça sağa sola gezdirin"]),
           dokun: () => soyle([isaret("bas"), "Yerde boş bir yere dokunun"]),
+          esyaVar: () => soyle([isaret("bas"), "Orada eşya var. Boş yere dokunun"]),
           var: () => {
             if (buOda) return bakimAc();
             dokunSoylendi++ < 2 ? soyle("Hayvana dokunun, bakın ne yapacak", 4500) : soyle("");

@@ -11,12 +11,24 @@ export const PAY = "(w, h) => Math.min(1, Math.max(0.68, w / h))";
 // çıkışın gri yanları atılır
 export const kirp = `(R, p) => {
   if (p >= 1) return R;
-  const w = Math.round(R.w * p), o = (R.w - w) >> 1, f = (A) => {
-    const B = new Uint8Array(w * R.h);
-    for (let y = 0; y < R.h; y++) B.set(A.subarray(y * R.w + o, y * R.w + o + w), y * w);
+  const w = Math.round(R.w * p), o = (R.w - w) >> 1, f = (A, k = 1) => {
+    const B = new Uint8Array(w * R.h * k);
+    for (let y = 0; y < R.h; y++) B.set(A.subarray((y * R.w + o) * k, (y * R.w + o + w) * k), y * w * k);
     return B;
   };
-  return { S: f(R.S), G: f(R.G), w, h: R.h };
+  return { S: f(R.S), G: f(R.G), w, h: R.h, ...(R.R && { R: f(R.R, 3) }) };
+}`;
+// modelin gördüğü resimden her etiket noktasının rengi (3x3 ortalama), nesne.js supheli buna bakar
+export const renk = `(d, N, w, h) => {
+  const R = new Uint8Array(w * h * 3);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 3) {
+    const X = Math.round((x * (N - 1)) / (w - 1)), Y = Math.round((y * (N - 1)) / (h - 1)), t = [0, 0, 0];
+    let k = 0;
+    for (let b = Math.max(0, Y - 1); b <= Math.min(N - 1, Y + 1); b++) for (let a = Math.max(0, X - 1); a <= Math.min(N - 1, X + 1); a++, k++)
+      for (let c = 0; c < 3; c++) t[c] += d[(b * N + a) * 4 + c];
+    for (let c = 0; c < 3; c++) R[i + c] = t[c] / k;
+  }
+  return R;
 }`;
 const TABAN = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
 // rgba (BOY x BOY) -> modelin girişi
@@ -37,7 +49,7 @@ export const cikis = `(y, C, w, h) => {
   }
   return { S, G, w, h };
 }`;
-export const ISCI = `const giris = ${giris}, cikis = ${cikis}, pay = ${PAY}, kirp = ${kirp};
+export const ISCI = `const renk = ${renk}, giris = ${giris}, cikis = ${cikis}, pay = ${PAY}, kirp = ${kirp};
 let O, s, C;
 const N = ${BOY}, de = (o, t) => postMessage(o, t || []);
 onmessage = async ({ data: m }) => {
@@ -66,10 +78,10 @@ onmessage = async ({ data: m }) => {
     c.fillRect(0, 0, N, N);
     c.drawImage(k, (N - W) >> 1, 0, W, N);
     k.close?.();
-    const x = new O.Tensor("float32", giris(c.getImageData(0, 0, N, N).data, N), [1, 3, N, N]),
+    const d = c.getImageData(0, 0, N, N).data, x = new O.Tensor("float32", giris(d, N), [1, 3, N, N]),
       y = (await s.run({ [s.inputNames[0]]: x }))[s.outputNames[0]],
-      R = kirp(cikis(y.data, y.dims[1], y.dims[3], y.dims[2]), p);
-    de({ R, ms: performance.now() - t }, [R.S.buffer, R.G.buffer]);
+      R = kirp({ ...cikis(y.data, y.dims[1], y.dims[3], y.dims[2]), R: renk(d, N, y.dims[3], y.dims[2]) }, p);
+    de({ R, ms: performance.now() - t }, [R.S.buffer, R.G.buffer, R.R.buffer]);
   } catch (e) {
     de({ yok: String((e && e.message) || e) });
   }

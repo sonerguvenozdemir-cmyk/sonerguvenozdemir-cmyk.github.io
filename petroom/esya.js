@@ -91,20 +91,23 @@ function dalga() {
     }
   dalgaT = new T.DataTexture(d, n, n, T.RGBAFormat);
   dalgaT.wrapS = dalgaT.wrapT = T.RepeatWrapping;
-  dalgaT.magFilter = dalgaT.minFilter = T.LinearFilter;
+  dalgaT.magFilter = T.LinearFilter;
+  dalgaT.minFilter = T.LinearMipmapLinearFilter; // küçük kapta su pul pul parlamasın
+  dalgaT.generateMipmaps = true;
   dalgaT.needsUpdate = true;
   return dalgaT;
 }
 // su yüzeyi: hep hafifçe kıpırdar; içilince ya da içine girilince halkalar açılır. oynat(dt, şiddet, yer: su yüzeyinin kendi ekseninde)
 function suYuzey(r, renk, saydam) {
-  const m = mal(renk, 0.09, { transparent: true, opacity: saydam, envMap: ortam(), envMapIntensity: 0.85, normalMap: dalga().clone() });
+  const kd = min(1, r / 0.24), // küçük kapta dalga da küçüktür: tepeden bakınca desen desen parlamaz
+    m = mal(renk, 0.2 + 0.25 * (1 - kd), { transparent: true, opacity: saydam, envMap: ortam(), envMapIntensity: 0.85, normalMap: dalga().clone() });
   m.normalMap.needsUpdate = true;
   m.normalMap.repeat.set(1.6, 1.6);
-  m.normalScale.setScalar(0.16);
+  m.normalScale.setScalar(0.16 * kd * kd);
   // su: ortası koyu, kenarı açık; dibinde oynaşan ışık çizgileri; alçaktan bakınca saydamlığı azalır, yansıması artar
   const su = saydam < 1 && { suT: { value: 0 }, suR: { value: r }, los: GOR.los };
   if (su) {
-    m.envMapIntensity = 1.3;
+    m.envMapIntensity = 0.5 + 0.8 * kd;
     m.onBeforeCompile = (h) => {
       Object.assign(h.uniforms, su);
       h.vertexShader = "varying vec2 vSu;\n" + h.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvSu=position.xz;");
@@ -144,7 +147,7 @@ diffuseColor.a=mix(diffuseColor.a,.96,max(f,smoothstep(.93,1.,d)*.5));}
       if (su) su.suT.value = t;
       sg += (g - sg) * min(1, dt * (g > sg ? 6 : 1.2));
       m.normalMap.offset.set(t * 0.035 + 0.02 * sin(t * 0.9), t * 0.022);
-      m.normalScale.setScalar(0.16 + 0.55 * sg);
+      m.normalScale.setScalar((0.16 * kd + 0.55 * sg) * kd);
       if ((bk -= dt) < 0 && g > 0.1 && yer) {
         bk = 0.42;
         const a = H.reduce((x, q) => (q.t > x.t ? q : x)),
@@ -176,9 +179,9 @@ const topla = (...L) => {
 };
 
 /* ---- yiyecekler: { kok, kalan(0..1) } ---- */
-const SAMAN = ["#cdb36a", "#b99a58", "#d8c48a", "#a5884e", "#c2a865"],
-  OT = ["#5f9a35", "#74ab3f", "#4c8630", "#86b84c"],
-  YAP = ["#4e8b3a", "#649f45", "#3f7a33", "#7bb055"];
+const SAMAN = ["#b5a068", "#9d8650", "#c4b27e", "#8b7443", "#aa9560"],
+  OT = ["#5c8240", "#6f9148", "#4b7038", "#829c55"],
+  YAP = ["#4d7540", "#5f8549", "#3f6637", "#769457"];
 const azalan = (a) => (k) => {
   a.count = ceil(a.tam * k);
   a.visible = k > 0.01;
@@ -252,10 +255,10 @@ const YIYECEK = {
   },
   saman(r) {
     const z = uret(5),
-      a = cok(new T.BoxGeometry(1, 0.012, 0.02), mal("#fff", 0.95), 260, (i) => {
+      a = cok(new T.BoxGeometry(1, 0.007, 0.01), mal("#fff", 1), 420, (i) => {
         const u = sqrt(z()),
           b = z() * TAU,
-          k = i / 260;
+          k = i / 420;
         return {
           p: [u * cos(b) * r * (0.5 + 0.25 * k), r * (0.09 + 0.6 * k * (1 - u * 0.75)), u * sin(b) * r * (0.5 + 0.25 * k)],
           r: [z() * 0.5 - 0.25, z() * TAU, (z() * 0.7 - 0.35) * (0.35 + 0.65 * k)],
@@ -480,9 +483,10 @@ const YIYECEK = {
 /* ---- kap ve yemlik: yk ağzın yetiştiği yükseklik; yüksekse ayaklı olur ---- */
 function kap(r, yk, renk) {
   const y = max(0, yk - r * 0.42),
+    dip = min(0.02, r * 0.18), // küçük kapta dip suyun üstüne çıkmaz
     g = dondur([
-      [0, 0.02],
-      [r * 0.74, 0.02],
+      [0, dip],
+      [r * 0.74, dip],
       [r * 0.8, 0.06 * r],
       [r * 0.92, r * 0.4],
       [r * 1.04, r * 0.43],
@@ -490,7 +494,7 @@ function kap(r, yk, renk) {
       [r * 0.94, 0],
       [0, 0],
     ]),
-    k = topla(ag(g, mal(renk, 0.35, { side: T.DoubleSide, envMap: ortam(), envMapIntensity: 0.4 }), 0, y, 0));
+    k = topla(ag(g, mal(renk, 0.55, { side: T.DoubleSide, envMap: ortam(), envMapIntensity: 0.22 }), 0, y, 0));
   k.children[0].receiveShadow = false;
   if (y > 0.03) {
     const t = mal("#a9764a", 0.8),
@@ -513,7 +517,7 @@ function kap(r, yk, renk) {
   return k;
 }
 export function suKabi(r, yk) {
-  const k = kap(r, yk, "#3f86c4"),
+  const k = kap(r, yk, "#8b98a0"),
     y = suYuzey(r * 0.9, "#84b4c8", 0.6),
     s = y.ag;
   s.position.y = k.ic;
@@ -537,7 +541,7 @@ export function yemKabi(ad, r, yk, otBoy) {
     return { kok: y.kok, r: r * 1.35, kalan: y.kalan, ad };
   }
   const y = YIYECEK[ad](r * (ad === "saman" || ad === "dal" ? 0.98 : 1.14), r * 0.8),
-    k = kap(r, yk, "#d9573f");
+    k = kap(r, yk, "#a9836a");
   y.kok.position.y = k.ic + r * (["mama", "bugday", "havuc", "elma", "balik", "kemik", "yumurta"].includes(ad) ? 0.12 : 0.06);
   k.add(y.kok);
   return { kok: k, r, kalan: y.kalan, ad, oynat: y.oynat };
@@ -545,7 +549,7 @@ export function yemKabi(ad, r, yk, otBoy) {
 function agac(r, yk) {
   // saksıda ağaççık: yapraklar ağız yüksekliğinde
   const z = uret(17),
-    R = max(0.13, yk * 0.19),
+    R = max(0.05, yk * 0.12),
     s = ag(
       dondur([
         [0, 0],
@@ -557,18 +561,18 @@ function agac(r, yk) {
         [R * 0.78, R * 1.05],
         [0, R * 1.05],
       ]),
-      mal("#b9623c", 0.85),
+      mal("#9a6650", 0.95),
     ),
     g = ag(new T.CylinderGeometry(R * 0.11, R * 0.19, yk - R * 0.8, 9), mal("#7b5b3c", 0.95), 0, R + (yk - R * 0.8) / 2, 0),
-    a = cok(yaprakG(), mal("#fff", 0.7, { side: T.DoubleSide }), 380, (i) => {
+    a = cok(yaprakG(), mal("#fff", 0.7, { side: T.DoubleSide }), 460, (i) => {
       const u = z() ** 0.45,
         b = z() * TAU,
         c = z() * 2 - 1,
         q = sqrt(1 - c * c);
       return {
-        p: [u * q * cos(b) * R * 1.75, yk + R * 0.1 + u * c * R * 1.35, u * q * sin(b) * R * 1.75],
+        p: [u * q * cos(b) * R * 1.75, yk + R * 0.1 + u * c * R * 1.6, u * q * sin(b) * R * 1.75],
         r: [z() * 3, z() * TAU, z() * 3],
-        s: R * (0.75 + z() * 0.4),
+        s: R * (0.5 + z() * 0.32),
         c: YAP[i % 4],
       };
     });
@@ -577,7 +581,7 @@ function agac(r, yk) {
     r: R * 1.1,
     ust: R * 1.5,
     kalan: (k) => {
-      a.count = ceil(380 * (0.12 + 0.88 * k));
+      a.count = ceil(460 * (0.12 + 0.88 * k));
     },
     ad: "agac",
   };
@@ -617,7 +621,7 @@ export function lokma(tur, r) {
 /* ---- oyuncaklar ---- */
 export function top(r) {
   const g = new T.SphereGeometry(r, 48, 32),
-    R = ["#e2483d", "#fff6e6", "#2f86c9", "#fff6e6", "#f5b833", "#fff6e6"].map((c) => new T.Color(c));
+    R = ["#b04a40", "#e4dccb", "#41708f", "#e4dccb", "#c79a45", "#e4dccb"].map((c) => new T.Color(c));
   const h = g.toNonIndexed(),
     q = h.attributes.position,
     d = new Float32Array(q.count * 3);
@@ -630,14 +634,14 @@ export function top(r) {
     for (let j = 0; j < 3; j++) k.toArray(d, (i + j) * 3);
   }
   h.setAttribute("color", new T.BufferAttribute(d, 3));
-  const a = ag(h, mal("#fff", 0.32, { vertexColors: true, envMap: ortam(), envMapIntensity: 0.45 }));
+  const a = ag(h, mal("#fff", 0.62, { vertexColors: true, envMap: ortam(), envMapIntensity: 0.16 }));
   a.position.y = r;
   const kok = topla(a);
   return { kok, ad: "top", r, ic: a };
 }
 export function havuz(r) {
-  const m1 = mal("#2f86c9", 0.35),
-    m2 = mal("#f3f6f4", 0.35),
+  const m1 = mal("#5b88a6", 0.5),
+    m2 = mal("#dfe2dd", 0.5),
     t = r * 0.11,
     L = [0, 1, 2].map((i) => {
       const a = ag(new T.TorusGeometry(r, t, 14, 56).rotateX(PI / 2), i % 2 ? m2 : m1, 0, t * (1 + i * 1.6), 0);
@@ -661,7 +665,7 @@ export function basamak(b, h) {
 export function tunel(r, l) {
   const k = topla(),
     n = 8,
-    R = ["#f0a830", "#3d95cf"];
+    R = ["#b9975a", "#5f7f92"];
   for (let i = 0; i < n; i++) {
     const a = ag(
       new T.CylinderGeometry(r, r, l / n, 30, 1, true, 0, TAU),
@@ -674,7 +678,7 @@ export function tunel(r, l) {
     k.add(a);
   }
   for (const s of [-1, 1]) {
-    const h = ag(new T.TorusGeometry(r, r * 0.07, 10, 34), mal("#e2483d", 0.6), 0, r * 0.93, (s * l) / 2);
+    const h = ag(new T.TorusGeometry(r, r * 0.07, 10, 34), mal("#7d5a48", 0.8), 0, r * 0.93, (s * l) / 2);
     k.add(h);
   }
   return { kok: k, ad: "tunel", r: l * 0.5, l, ic: r };
@@ -691,25 +695,61 @@ export function minder(r) {
     p.setY(i, y * (0.11 - 0.055 * max(0, 1 - q * 1.35)) + (y > 0 ? 0.02 * q : 0));
   }
   g.computeVertexNormals();
-  const a = ag(g, mal("#6f8fb5", 0.95), 0, 0.09 * r, 0);
+  const a = ag(g, mal("#8d8a83", 1), 0, 0.09 * r, 0);
   a.scale.setScalar(r);
-  const h = ag(new T.TorusGeometry(r * 0.86, r * 0.13, 14, 48).rotateX(PI / 2), mal("#8fabc9", 0.95), 0, r * 0.12, 0);
+  const h = ag(new T.TorusGeometry(r * 0.86, r * 0.13, 14, 48).rotateX(PI / 2), mal("#a8a298", 1), 0, r * 0.12, 0);
   return { kok: topla(a, h), ad: "minder", r, h: r * 0.175 };
 }
+// gerçek saman: ince, uzun, hafif kıvrık saplar; altta sık ve koyu, üstte seyrek ve açık, kenarda tek tük dağılır
+const sapG = () => {
+  // yassı, kıvrık iki parçalı sap: kutudan daha az üçgen
+  const g = new T.BufferGeometry(),
+    p = [],
+    d = [];
+  for (const [x, y, z] of [
+    [-0.5, 0, 0],
+    [0.02, 0.05, 0.035],
+    [0.5, 0, -0.01],
+  ])
+    p.push(x, y, z - 0.0021, x, y + 0.0022, z, x, y, z + 0.0021);
+  for (const a of [0, 3]) for (const k of [0, 1]) d.push(a + k, a + k + 1, a + k + 3, a + k + 1, a + k + 4, a + k + 3);
+  g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(new Float32Array(18), 2));
+  g.setIndex(d);
+  g.computeVertexNormals();
+  return g;
+};
+const SAP = ["#a8925c", "#8f7a49", "#bba671", "#766338", "#9c8a5e", "#c7b685", "#867a50"];
 export function samanYatak(r) {
   const z = uret(3),
-    a = cok(new T.BoxGeometry(1, 0.01, 0.016), mal("#fff", 0.95), 700, (i) => {
-      const u = z() ** 0.55,
-        b = z() * TAU;
+    n = 1050,
+    c = new T.Color(),
+    a = cok(sapG(), mal("#fff", 1, { side: T.DoubleSide }), n, (i) => {
+      const k = i / n,
+        kenar = i % 7 === 0, // dağılan saplar
+        b = z() * TAU,
+        u = kenar ? 0.8 + z() * 0.3 : sqrt(z()) * (0.93 + 0.07 * sin(b * 3 + 1) + 0.05 * sin(b * 7)),
+        // iki üç öbek: yığın dümdüz bir yuvarlak değildir
+        obek = 0.75 + 0.35 * sin(b * 2 + 0.6) * u + 0.2 * sin(u * 9 + b),
+        h = kenar ? 0.004 : 0.006 + k * 0.034 * max(0, 1 - u * u) * obek;
       return {
-        p: [u * cos(b) * r, 0.012 + z() * 0.035 * (1.2 - u), u * sin(b) * r],
-        r: [z() * 0.2 - 0.1, z() * TAU, z() * 0.24 - 0.12],
-        s: [0.16 + z() * 0.16, 1.2, 1],
-        c: SAMAN[i % 5],
+        p: [u * cos(b) * r, h + z() * 0.004, u * sin(b) * r],
+        r: [z() * TAU, z() * TAU, (z() - 0.5) * (kenar ? 0.06 : 0.34)],
+        s: [min(0.24, r * (0.32 + z() * 0.5)), kenar ? 0.4 : 0.9, 0.75 + z() * 0.9],
+        c: "#" + c.set(SAP[floor(z() * 7)]).multiplyScalar(0.62 + 0.42 * k + z() * 0.16).getHexString(),
       };
     }),
-    d = ag(new T.CircleGeometry(r * 0.93, 40).rotateX(-PI / 2), mal("#b8923f", 0.98), 0, 0.008, 0);
-  return { kok: topla(d, a), ad: "saman", r, h: 0.02 };
+    // altındaki sık, koyu saman: kenarı düzgün daire değil
+    t = new T.CircleGeometry(r, 48).rotateX(-PI / 2),
+    q = t.attributes.position;
+  for (let i = 1; i < q.count; i++) {
+    const b = Math.atan2(q.getZ(i), q.getX(i)),
+      f = 0.8 + 0.07 * sin(b * 3 + 1) + 0.05 * sin(b * 7) + 0.035 * sin(b * 13 + 2);
+    q.setX(i, q.getX(i) * f);
+    q.setZ(i, q.getZ(i) * f);
+  }
+  a.castShadow = false; // ince saplar gölge haritasında lekelenir; gölgeyi zemin parçası verir
+  return { kok: topla(ag(t, mal("#6f5c34", 1), 0, 0.005, 0), a), ad: "saman", r, h: 0.02 };
 }
 export function firca(b) {
   const g = topla(

@@ -324,6 +324,98 @@ export function esyaBul({ S: S0, G, w, h, kutu }) {
     };
   });
 }
+/* ---- zemin sanılan masa, sehpa, yorgan ----
+   goru: {S, G, w, h, R (renk, 3 x w x h)}; asıl zeminden belirgin başka renkte olan, üstünde duvar ya da eşya dibi görülmeyen
+   (arkası yine zemin) ve ekranın altından taşan ya da altında başka şey duran "zemin" parçası şüphelidir: S 0, G 100 yazılır, oraya konmaz.
+   güneş vuran yer (daha açık, rengi aynı) ve asıl zeminin ortasındaki kilim şüpheli sayılmaz; dönüş: şüpheli nokta sayısı */
+export function supheli({ S, G, R, w, h }) {
+  if (!R) return 0;
+  const n = w * h,
+    P = new Int16Array(n).fill(-1),
+    F = new Float32Array(n * 3),
+    L = [],
+    az = n * 0.012,
+    yan = (j) => [j % w ? j - 1 : -1, j % w < w - 1 ? j + 1 : -1, j - w, j + w < n ? j + w : -1],
+    parlak = (A, i) => (A[i] + A[i + 1] + A[i + 2]) / 3,
+    // renk farkı, parlaklık (gölge) az sayılır
+    fark = (A, i, B, j) => {
+      const a = parlak(A, i),
+        b = parlak(B, j);
+      let t = 0;
+      for (let c = 0; c < 3; c++) t += (A[i + c] - a - B[j + c] + b) ** 2;
+      return [hypot((a - b) * 0.7, t ** 0.5), t ** 0.5, a - b];
+    };
+  for (let y = 0, i = 0; y < h; y++)
+    for (let x = 0; x < w; x++, i++) {
+      if (S[i] !== 1) continue;
+      let k = 0;
+      for (let b = max(0, y - 1); b <= min(h - 1, y + 1); b++)
+        for (let a = max(0, x - 1); a <= min(w - 1, x + 1); a++) {
+          const j = b * w + a;
+          if (S[j] !== 1) continue;
+          for (let c = 0; c < 3; c++) F[i * 3 + c] += R[j * 3 + c];
+          k++;
+        }
+      for (let c = 0; c < 3; c++) F[i * 3 + c] /= k;
+    }
+  for (let i = 0; i < n; i++) {
+    if (S[i] !== 1 || P[i] >= 0) continue;
+    const N = [i],
+      m = [0, 0, 0];
+    P[i] = L.length;
+    for (let q = 0; q < N.length; q++) for (const k of yan(N[q])) if (k >= 0 && P[k] < 0 && S[k] === 1 && fark(F, N[q] * 3, F, k * 3)[0] < 9) ((P[k] = L.length), N.push(k));
+    for (const j of N) for (let c = 0; c < 3; c++) m[c] += F[j * 3 + c] / N.length;
+    L.push({ N, m, k: L.length });
+  }
+  const B = L.filter((a) => a.N.length >= az);
+  if (B.length < 2) return 0;
+  for (const a of B) {
+    const en = new Set(),
+      alt = new Set();
+    a.ust = a.altS = 0;
+    for (const j of a.N) {
+      const x = j % w,
+        y = (j / w) | 0,
+        // üstündeki ya da altındaki ilk başka şey (bir iki göz kararsız olabilir)
+        bak = (s, f) => {
+          for (let q = 1; q < 4; q++) {
+            const i = j + q * s * w;
+            if (i < 0 || i >= n || P[i] === a.k) return 0;
+            if (f(S[i])) return 1;
+          }
+          return 0;
+        };
+      en.add(x);
+      if (y > h - 6) alt.add(x);
+      if (y && P[j - w] !== a.k) a.ust += bak(-1, (s) => s > 1 && s < 9);
+      if (y < h - 1 && P[j + w] !== a.k) a.altS += bak(1, (s) => s !== 1);
+    }
+    a.en = en.size;
+    a.alt = alt.size;
+  }
+  const puan = (a) => a.ust * a.N.length ** 0.5,
+    asil = B.reduce((m, a) => (puan(a) > puan(m) ? a : m)),
+    Q = new Uint8Array(n);
+  for (const a of B) {
+    if (a === asil) continue;
+    const [d, r, f] = fark(a.m, 0, asil.m, 0);
+    a.ayri = d > 22 && a.N.length > n * 0.025 && f < 60 && (f < 0 || r > 16);
+    a.s = a.ayri && a.ust < a.en * 0.25 && (a.alt > a.en * 0.3 || a.altS > a.en * 0.15);
+  }
+  // aynı renkteki öbür parçası (önünde çiçek duran masa)
+  for (const a of B) if (a.ayri && !a.s && a.alt > a.en * 0.3 && B.some((b) => b.s && fark(a.m, 0, b.m, 0)[0] < 16)) a.s = true;
+  let say = 0;
+  for (const a of B) if (a.s) for (const j of a.N) ((Q[j] = 1), say++);
+  if (!say) return 0;
+  // desenin küçük parçaları komşusuna katılır
+  for (let t = 0; t < 8; t++) {
+    const E = [];
+    for (let i = 0; i < n; i++) if (S[i] === 1 && !Q[i] && L[P[i]].N.length < az && yan(i).filter((j) => j >= 0 && Q[j]).length > 1) E.push(i);
+    for (const i of E) ((Q[i] = 1), say++);
+  }
+  for (let i = 0; i < n; i++) if (Q[i]) ((S[i] = 0), (G[i] = 100));
+  return say;
+}
 /* ---- görüntüden odaya: eşyanın dibinin zemine değdiği çizgi ayak izinin ön (ve yan) kenarıdır ----
    d: esyaBul'un verdiği eşya; K: goru ({goz, isin, ekran, zemin, der}); D: aynı karenin bütün eşyaları
    dönüş: {ad, x, z, yon (odaya bakan yön), en, der, boy, uc: [sol, sağ, sol sürüyor mu, sağ sürüyor mu], on, tahmin} ya da null
@@ -536,6 +628,8 @@ export function yerBul(d, K, D = []) {
     H.push(goz.y + q.eg * (q.eg > 0 ? t : g) - zemin);
   }
   let boy = H.length ? orta(H) : (T.tip ?? T.boy[1]);
+  // üst kenar görüntüde gerçekten ölçüldü mü (kırpılmadı, tipik boya zorlanmadı)
+  const olcu = H.length > 2 && !tahmin && boy > T.boy[0] * 0.9 && boy < T.boy[1] * 1.1;
   if (H.length && !tahmin && boy < 0.1 && d.alan < 0.03) return null; // kilim, yere düşen gölge
   boy = sik(boy, T.boy[0], T.boy[1]);
   // üstündeki en uzun boş aralık, eşyanın ortasına göre
@@ -551,7 +645,7 @@ export function yerBul(d, K, D = []) {
     }
   }
   if (!tahmin && (uz(p0) < 0.3 || uz(p0) > 5.5)) return null;
-  return { ad: d.ad, x, z, yon, en, der: dr, boy, kesik: kA || kB, r, uc: [m - en / 2, m + en / 2, kA, kB], on: p0, tahmin, bos };
+  return { ad: d.ad, x, z, yon, en, der: dr, boy, kesik: kA || kB, r, uc: [m - en / 2, m + en / 2, kA, kB], on: p0, tahmin, bos, olcu };
 }
 /* televizyon yerde durmaz: altındaki dolap, o da yoksa arkasındaki duvarın dibi, o da yoksa yaygın bir en uzaklığını verir */
 function tvBul(d, K, D, yatay, yere) {
@@ -631,7 +725,7 @@ function tvBul(d, K, D, yatay, yere) {
     or = o.en / max(0.05, boy);
   // televizyon enine uzundur; pencere, ayna, çerçeve çoğu kez boyuna ya da çok uzundur
   if (y < 0.4 || y > 2.4 || or < 0.8 || or > 2.6) return null;
-  return { ad: "tv", x: goz.x + M.x * o.r, z: goz.z + M.z * o.r, yon: sar(o.yon), en: o.en, der: 0.1, boy: y, y, r: o.r, guven: p, kesik, tahmin: 0 };
+  return { ad: "tv", x: goz.x + M.x * o.r, z: goz.z + M.z * o.r, yon: sar(o.yon), en: o.en, der: 0.1, boy: y, y, r: o.r, guven: p, kesik, tahmin: 0, olcu: true };
 }
 /* duvar dibi: zeminin duvara değdiği noktalar ve odanın ana yönü (duvarlar dik açılıdır) -> goru'ya {duvar: [[x, z, u]], duvarYon} */
 export function duvarBul(K) {
@@ -739,7 +833,7 @@ export class Nesneler {
         if (!n.gor && TUR[n.ad].grup === T.grup && u < max(iu, n.en * 0.45) && (!iyi || u < iyi[1])) iyi = [n, u];
       }
       if (!iyi) {
-        this.L.push({ ...q, guv: q.p, n: 1, gor: 1, an, oy: { [q.ad]: q.p }, var: false });
+        this.L.push({ ...q, guv: q.p, n: 1, gor: 1, an, oy: { [q.ad]: q.p }, var: false, ustN: q.olcu ? 1 : 0 });
         continue;
       }
       const n = iyi[0],
@@ -762,6 +856,8 @@ export class Nesneler {
       n.oy[q.ad] = (n.oy[q.ad] || 0) + q.p;
       for (const a in n.oy) if (n.oy[a] > (n.oy[n.ad] || 0)) n.ad = a;
       n.yon = sar(n.yon + sar(q.yon - n.yon) * s);
+      // aynı üst kenar arka arkaya kaç bakışta ölçüldü
+      if (q.olcu) n.ustN = abs((q.y ?? q.boy) - (n.y ?? n.boy)) < 0.15 ? min(6, (n.ustN || 0) + 1) : 1;
       if (!s) continue;
       n.bos = q.bos || n.bos;
       if (T.kucuk || !q.uc || !n.uc) {
@@ -841,6 +937,7 @@ export class Nesneler {
     return this.L.filter((n) => n.var && n.ad === "tv").sort((a, b) => b.guv - a.guv);
   }
   /* üstüne konulabilecek yerler, iyiden kötüye: {tur: "tv" | "dolap" | "sirt" | "kol" | "masa", x, z (ortası), y (yerden), yon, en, der, p 0..1}
+     gor: üst kenarın kaç bakışta aynı yerde ölçüldüğü (2: kenarı görüntüde bellidir, yeniden beklenmez)
      yalnız ayak izi gerçekten görülmüş eşya; üstünde televizyon ya da çiçek duran dolabın boş kalan yanı verilir */
   ustler() {
     const U = [];
@@ -850,7 +947,7 @@ export class Nesneler {
         s = sin(n.yon),
         c = cos(n.yon),
         koy = (tur, m, o, y, en, der, k) =>
-          en > 0.12 && U.push({ tur, x: n.x + c * m + s * o, z: n.z - s * m + c * o, y, yon: n.yon, en, der, p: p * k });
+          en > 0.12 && U.push({ tur, x: n.x + c * m + s * o, z: n.z - s * m + c * o, y, yon: n.yon, en, der, p: p * k, gor: tur === "kol" ? 0 : n.ustN || 0 });
       if (n.ad === "tv") koy("tv", 0, 0, n.y, n.en, 0.06, 1);
       else if (n.ad === "couch") {
         koy("sirt", 0, 0.12 - n.der / 2, n.boy, n.en * 0.9, 0.2, 0.85);
@@ -884,7 +981,7 @@ export class Bekci {
     this.N = new Nesneler({ kayar });
   }
   isle(goru) {
-    if (!goru?.S || goru === this.son) return;
+    if (!goru?.S || goru === this.son || goru.zemin == null) return;
     this.son = goru;
     this.N.ekle(esyaBul(goru), duvarBul(goru), goru.an);
     this.yaz(this.N);

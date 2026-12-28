@@ -47,14 +47,14 @@ export function yumurtaYap(r) {
 /* ---- saman yuva: ortası çukur, kenarı örülmüş gibi ---- */
 export function yuvaYap(r) {
   const z = uret(19),
-    n = 620,
-    a = new T.InstancedMesh(new T.BoxGeometry(1, 0.0045, 0.006), new T.MeshStandardMaterial({ color: "#fff", roughness: 0.95 }), n),
+    n = 900,
+    a = new T.InstancedMesh(new T.BoxGeometry(1, 0.0026, 0.0036), new T.MeshStandardMaterial({ color: "#fff", roughness: 1 }), n),
     q = new T.Object3D(),
     c = new T.Color(),
-    R = ["#cdb36a", "#b99a58", "#d8c48a", "#a5884e", "#94773f"];
+    R = ["#a8925c", "#8f7a49", "#bba671", "#766338", "#9c8a5e"];
   for (let i = 0; i < n; i++) {
     const b = z() * TAU,
-      dip = i < 190,
+      dip = i < 270,
       f = z() * TAU,
       e = Math.sqrt(z()),
       u = dip ? Math.sqrt(z()) * r * 0.72 : r * (0.8 + 0.2 * e * cos(f)),
@@ -70,9 +70,9 @@ export function yuvaYap(r) {
   a.frustumCulled = false;
   const g = new T.Mesh(
       new T.TorusGeometry(r * 0.8, r * 0.15, 10, 36).rotateX(PI / 2),
-      new T.MeshStandardMaterial({ color: "#9a7632", roughness: 1 }),
+      new T.MeshStandardMaterial({ color: "#6f5c34", roughness: 1 }),
     ),
-    d = new T.Mesh(new T.CircleGeometry(r * 0.8, 36).rotateX(-PI / 2), new T.MeshStandardMaterial({ color: "#a98238", roughness: 1 }));
+    d = new T.Mesh(new T.CircleGeometry(r * 0.8, 36).rotateX(-PI / 2), new T.MeshStandardMaterial({ color: "#75623a", roughness: 1 }));
   g.position.y = r * 0.15;
   g.receiveShadow = d.receiveShadow = true;
   d.position.y = 0.007;
@@ -85,7 +85,7 @@ const zar0 = (z, a) => (z() * 2 - 1) * a;
 /* ---- odadaki yuva ---- */
 const YR = 0.031; // yumurtanın yarı boyu (metre): tavuğa göre gerçek ölçüsünde
 export function yuvaKur(s) {
-  const e = yuvaYap(0.19),
+  const e = yuvaYap(0.19 * (0.4 + 0.6 * (s.olcek || 1))),
     y = (e.yum = yumurtaYap(YR));
   y.visible = false;
   y.rotation.set(0, 0.6, PI / 2 - 0.12);
@@ -143,6 +143,7 @@ export function yumurtaUcur(s) {
 // yuvanın içine girer, bir iki döner, oturur
 function* yuvayaOtur(s, tur = true) {
   const e = s.esyalar.yuva;
+  if (!e) return; // yuvaya boş yer yok
   yield* s.kalk();
   const d = atan2(s.pos.x - e.p.x, s.pos.z - e.p.z),
     u = e.r + s.onu() * 0.75;
@@ -162,6 +163,7 @@ function* yuvayaOtur(s, tur = true) {
 }
 // yuvadan iner, dönüp yumurtasına bakar
 function* yuvadanIn(s) {
+  if (!s.esyalar.yuva) return;
   const e = s.esyalar.yuva,
     b = s.bakis() + 0.5 * (Math.random() < 0.5 ? 1 : -1),
     u = e.r + s.onu() * 0.9;
@@ -379,14 +381,12 @@ export function* kendiHali(s) {
 }
 export const KUMES = {
   *civciv(s) {
+    if (!(yield* s.esyaGelsin("yuva"))) return;
     if (s.yavruYap) yield* gezdir(s);
   },
   *yumurta(s) {
-    const e = s.esyalar.yuva;
-    if (!e) {
-      s.olay("zeminAz"); // yuvaya görülen boş yer yok
-      return;
-    }
+    const e = yield* s.esyaGelsin("yuva");
+    if (!e) return; // yuvaya görülen boş yer yok
     if (!s.can.yuvada) yield* yumurtla(s, true);
     else yield* s.don(atan2(e.p.x - s.pos.x, e.p.z - s.pos.z), 1.5);
     yield* s.bekle(0.4);
