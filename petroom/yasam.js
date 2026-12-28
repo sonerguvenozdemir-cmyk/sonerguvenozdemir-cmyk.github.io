@@ -238,8 +238,10 @@ export class Yasam {
   bas() {
     return 1 + 0.3 * (1 - this.buyume) ** 1.2;
   } // yavrunun başı gövdesine göre büyüktür
+  // kaçıncı günü: takvime göre. Akşam gelen hayvan ertesi sabah ikinci günündedir (24 saat dolması beklenmez)
   gun(an = Date.now()) {
-    return max(0, floor((an - this.dogum) / (24 * SAAT))) + 1;
+    const g = (t) => new Date(t).setHours(0, 0, 0, 0);
+    return max(0, Math.round((g(an) - g(this.dogum)) / (24 * SAAT))) + 1;
   }
   // hünerin evresi geldi mi
   yeter(q) {

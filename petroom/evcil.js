@@ -557,6 +557,8 @@ export class Evcil extends Canli {
   yerUygun(ad, x, z, duvar = true, pay = 0.03) {
     const e = this.esyalar[ad];
     if (duvar && !this.duvarUygun(e, x, z)) return false;
+    // sağma ve kırkmanın yeri (ciftlik.js yerAc): kova su kabının içinde duruyor, yün suya düşüyordu
+    if (this.isYer && (ad === "kap" || ad === "su") && this.isYer.some(([a, b, r]) => hypot(a - x, b - z) < r + e.r)) return false;
     for (const k in this.esyalar) {
       const q = this.esyalar[k];
       if (k === ad || k === "top" || (ad === "top" && !this.titiz) || q.sil) continue;
@@ -2179,6 +2181,7 @@ export class Evcil extends Canli {
   basla(gen) {
     this.havuzIs = 0;
     this.verIs = null;
+    this.isYer = null;
     this.haric = null;
     this.kul = null;
     this.is2 = null;
@@ -2266,7 +2269,7 @@ export class Evcil extends Canli {
       sonra = function* (g) {
         s.verIs = ne;
         yield* g;
-        s.verIs = null;
+        s.verIs = s.isYer = null;
         yield* s.yasa();
       };
     // art arda basınca iş baştan başlamaz: başladığını bitirir, düğme yine de karşılıksız kalmaz

@@ -563,7 +563,15 @@ const kaldir = (s, ...L) => {
 // ortaya gelir, yan durur; altına girecek takımın yerindeki top kenara yuvarlanır
 function* durus(s, aci) {
   yield* s.kalk();
-  if (hypot(s.pos.x - s.ev.x, s.pos.z - s.ev.z) > 0.12 + s.H * 0.2) yield* s.yol(s.ev.x, s.ev.z, 1.1);
+  const uzak = hypot(s.pos.x - s.ev.x, s.pos.z - s.ev.z) > 0.12 + s.H * 0.2,
+    git = function* (q) {
+      if (q) ((s.ev.x = q.x), (s.ev.z = q.z));
+      if (q || uzak) yield* s.yol(s.ev.x, s.ev.z, 1.1);
+    };
+  yield* git(s.cevre.acikYer?.(s, uzak ? s.ev.x : s.pos.x, uzak ? s.ev.z : s.pos.z));
+  // evine varamayıp koltuğun ardında kaldıysa bir kez daha: görünen yere
+  const q = s.cevre.acikYer?.(s, s.pos.x, s.pos.z);
+  if (q) yield* git(q);
   yield* s.don(s.yandan(aci), 1.5);
   s.h3.bakY = 0;
   yield* s.bekle(0.35);
@@ -575,6 +583,21 @@ function* durus(s, aci) {
     t.serbest = true;
   }
   return y;
+}
+// takımın duracağı yerde mama ya da su kabı varsa önce o çekilir (evcil.js yerUygun); L: hayvana göre [x, z, yarıçap]
+function* yerAc(s, L) {
+  s.isYer = L.map(([x, z, r]) => {
+    const p = yerde(s, x, z);
+    return [p.x, p.z, r * s.olc];
+  });
+  const dolu = () => ["kap", "su"].some((ad) => {
+    const e = s.esyalar[ad];
+    return e && s.isYer?.some(([x, z, r]) => hypot(e.p.x - x, e.p.z - z) < r + e.r);
+  });
+  if (!dolu()) return;
+  s.cikSay = 0;
+  const t1 = s.t + 0.9;
+  yield () => !dolu() || s.t > t1;
 }
 // ürün havada döner, sonra ekrana doğru uçar ve sepete girer
 function* sepete(s, kok, ad, boy) {
@@ -724,6 +747,7 @@ function* yavruSut(s) {
       q.setFromUnitVectors(UST, d.normalize());
       return e ? p.addScaledVector(d, e) : p;
     };
+  yield* yerAc(s, [[y * (s.id === "inek" ? 0.42 : 0.3), 0.12, r]]);
   koy(s, gu.kok);
   gu.kok.position.copy(yer);
   gu.kok.rotation.y = s.yon;
@@ -809,6 +833,11 @@ export const CIFTLIK = {
       kv = kova(m.r, m.h),
       tb = tabure(m.tr),
       h = s.h3;
+    const kn = m.tr + (s.id === "inek" ? 0.27 : 0.17);
+    yield* yerAc(s, [
+      [y * kn, m.tz, m.tr],
+      [y * kn * 0.94, m.z, m.r],
+    ]);
     kv.kalan(0);
     koy(s, kv.kok);
     koy(s, tb.kok);
@@ -818,7 +847,7 @@ export const CIFTLIK = {
     tb.kok.scale.setScalar(0.001);
     h.sagYan = y;
     const SURE = 7.4,
-      dis = m.tr + (s.id === "inek" ? 0.27 : 0.17),
+      dis = kn,
       kY = (x, z) => kv.kok.position.copy(yerde(s, x, z));
     h.oyna("sagil", SURE + 2.6);
     // önce tabure gelir, kova yandan memenin altına kayar
@@ -953,8 +982,12 @@ export const CIFTLIK = {
     const h = s.h3,
       Y = h.yun;
     if (!Y) return;
-    const y = yield* durus(s, 1.32),
-      o = s.olc,
+    const y = yield* durus(s, 1.32);
+    yield* yerAc(s, [
+      [y * 0.36, 0.05, 0.2],
+      [y * 0.4, -0.25, 0.16],
+    ]);
+    const o = s.olc,
       mk = koy(s, makine(0.17)),
       M = new T.Matrix4(),
       q0 = new T.Quaternion(),
