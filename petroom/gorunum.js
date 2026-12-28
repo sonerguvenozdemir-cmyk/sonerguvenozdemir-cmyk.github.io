@@ -13,6 +13,7 @@ export const GOR = {
   yon: { value: V(0.26, 0.95, 0.18).normalize() }, // ışığın geldiği yan
   gren: { value: 0 }, // kamera greni
   an: { value: 0 },
+  kara: { value: new T.Color(0.012, 0.012, 0.012) }, // kamera görüntüsünün en koyusu: hayvanın karası ondan koyu olmaz
   los: { value: new T.Color(1, 1, 1) }, // ışıktan etkilenmeyen işaretlerin (kalp, balon, etiket, halka) ve su yansımasının odaya göre gücü
   kenar: { value: new T.Color(0, 0, 0) }, // loş odada gövdenin kenarına vuran çok hafif ışık: siyah hayvan da seçilir
   tuyA: { value: 1 }, // tüy dokusunun gücü, 0 iken hiç okunmaz
@@ -24,6 +25,7 @@ export const kartIsigi = () => {
   GOR.isik.value.setRGB(1, 1, 1);
   GOR.yon.value.set(2.4, 5, 3.2).normalize();
   GOR.gren.value = GOR.kabuk = 0;
+  GOR.kara.value.setRGB(0.006, 0.006, 0.006);
   GOR.los.value.setRGB(1, 1, 1);
   GOR.kenar.value.setRGB(0, 0, 0);
   GOR.tuyA.value = 1;
@@ -187,17 +189,17 @@ function kil() {
 }
 /* kameranın görüntüsüne uyum: parlak yerler fotoğraftaki gibi yumuşar, loş odada ince gren. odaya() her malzemeye ekler */
 export const TON =
-  "uniform vec3 los,kenar;uniform float esA;uniform float grenA,grenT;float grenS(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031+grenT);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\n" +
+  "uniform vec3 los,kenar,kara;uniform float esA;uniform float grenA,grenT;float grenS(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031+grenT);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\n" +
   "vec3 tonla(vec3 c){vec3 q=max(c-.72,0.);c=min(c,.72)+.28*q/(q+.28);if(grenA>0.){c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.-5.*grenA);float n=grenS(floor(gl_FragCoord.xy*.7))+grenS(floor(gl_FragCoord.yx*.7)+71.)-1.;c+=n*grenA*(.35+.65*sqrt(max(0.,1.-c.g)));}return max(c,0.);}\n" +
   // loş odada kamera rengi de biraz soldurur (gren ile birlikte)
   // telefon kamerasında tam siyah yoktur, uzaktaki şeyin karşıtlığı biraz azalır
-  "vec3 pusla(vec3 c,float u){return mix(c,vec3(.42)*los,.014+.02*smoothstep(.8,5.,u));}\n" +
+  "vec3 pusla(vec3 c,float u){c=clamp(mix(c,vec3(.42)*los,.02*smoothstep(.8,5.,u)),0.,1.);return c+kara*(1.-c)*(1.-c);}\n" +
   // gövdenin kıyısına uzaklık (ekran noktası): son nokta yumuşar
   "float kiyi(vec3 n,vec3 v){float a=abs(dot(n,v));return .72+.28*smoothstep(0.,1.,a/(1.6*fwidth(a)+1e-4));}\n";
 /* hayvanın alt yanı: yerin rengi karna, çeneye ve ayaklara hafifçe vurur, yere değen yer kararır */
 export const YANSI =
   "uniform vec3 zem,zemY;varying float yerY;vec3 yansi(vec3 c,vec3 r,vec3 n){float a=.5-.5*inverseTransformDirection(n,viewMatrix).y,h=max(0.,yerY-zemY.x)*zemY.y;return c*(1.-.42*zemY.z*exp(-h*26.)*(.35+.65*a))+r*zem*(.34*a*a*exp(-h*2.2));}\n";
-export const TON_U = { grenA: GOR.gren, grenT: GOR.an, los: GOR.los, kenar: GOR.kenar, esA: GOR.tuyA, zem: GOR.zem, zemY: GOR.zemY };
+export const TON_U = { grenA: GOR.gren, grenT: GOR.an, los: GOR.los, kara: GOR.kara, kenar: GOR.kenar, esA: GOR.tuyA, zem: GOR.zem, zemY: GOR.zemY };
 /* eşyanın yüzeyi: düz boyalı oyuncak gibi durmasın diye renk biraz soluk, yer yer koyu açık; kopyaların her biri ayrı tonda. Küçük basamakta (esA=0) leke hesabı yok */
 export const YUZEY_V = "varying vec4 vEs;\n";
 export const YUZEY_VK = `#include <begin_vertex>
@@ -709,6 +711,66 @@ export function gorunum(h, id = h.id) {
   }
   h.gozYer = gz.map((q) => q.clone().applyMatrix4(B.clone().invert()));
   if (gz[0]) gozTak(h, a, gz);
+}
+/* kamera görüntüsünün keskinliği ve greni: video noktası video noktasına kesilmiş n x n parçadan. O: biriken ölçü {k: kenar dağılımı, say, gren, s}
+   Kenar: 5 noktalık basamağın en dik adımı bütününün kaçta kaçı; Gauss bulanıklığında bu oran s'yi verir. Dokular ve odak dışı yerler yumuşaktır, en keskin onda bir sayılır */
+export function keskinlik(px, n, O) {
+  const L = new Float32Array(n * n),
+    N = [],
+    K = (O.k ||= new Float32Array(50));
+  for (let i = 0; i < L.length; i++) L[i] = 0.3 * px[i * 4] + 0.59 * px[i * 4 + 1] + 0.11 * px[i * 4 + 2];
+  for (const [a, b] of [
+    [1, n],
+    [n, 1],
+  ])
+    for (let y = 2; y < n - 2; y += 2)
+      for (let x = 2; x < n - 4; x++) {
+        const i = x * a + y * b,
+          d = L[i + 3 * a] - L[i - 2 * a],
+          B = Math.abs(d);
+        if (B < 32) continue;
+        const g = Math.abs(L[i + a] - L[i]); // en dik adım ortada olmalı
+        let duz = g > B * 0.2;
+        for (let k = -2; k < 3 && duz; k++) {
+          const e = (L[i + (k + 1) * a] - L[i + k * a]) * (d > 0 ? 1 : -1);
+          duz = e > -3 && e <= g;
+        }
+        if (duz) (K[min(49, floor((g / B) * 50))]++, (O.say = (O.say || 0) + 1));
+      }
+  for (let y = 2; y < n - 10; y += 8)
+    for (let x = 2; x < n - 10; x += 8) {
+      let t = 0;
+      for (let q = 0; q < 6; q++)
+        for (let e = 0; e < 6; e++) {
+          const i = (y + q) * n + x + e;
+          t += (4 * L[i] - 2 * (L[i - 1] + L[i + 1] + L[i - n] + L[i + n]) + L[i - n - 1] + L[i - n + 1] + L[i + n - 1] + L[i + n + 1]) ** 2;
+        }
+      if (L[y * n + x] > 12 && L[y * n + x] < 240) N.push(Math.sqrt(t / 1296)); // 36 örnek x 36 (süzgecin gücü)
+    }
+  if (N.length > 20) {
+    N.sort((a, b) => a - b);
+    const g = N[floor(N.length * 0.3)];
+    O.gren = O.gren == null ? g : O.gren + (g - O.gren) * 0.3;
+  }
+  if (O.say > 60) {
+    let t = 0,
+      i = 49;
+    for (; i > 10 && t < O.say * 0.1; i--) t += K[i];
+    const r = min(0.95, (i + 1.5) / 50);
+    // erf(1 / (2 sqrt2 s)) = r
+    let a = 0.25,
+      b = 3;
+    for (let k = 0; k < 18; k++) {
+      const s = (a + b) / 2,
+        z = 0.35355 / s,
+        t = 1 / (1 + 0.47047 * z),
+        e = 1 - t * (0.3480242 - 0.0958798 * t + 0.7478556 * t * t) * Math.exp(-z * z);
+      if (e > r) a = s;
+      else b = s;
+    }
+    O.s = a;
+  }
+  return O;
 }
 /* ---- derinlik ölçemeyen telefonda örtme: gözün etiketinden "eşya şu uzaklıkta" haritası ----
    Eşyanın uzaklığı, o sütunda altındaki ilk zeminin uzaklığıdır. A: her hücrenin ekrana dik uzaklığı (mm, 0: örtmez); f: şimdiki bakışın ileri yönü */

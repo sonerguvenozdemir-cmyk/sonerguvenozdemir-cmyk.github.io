@@ -25,8 +25,6 @@ const DAIRE = [
   [-2, -2],
   [-1, -3],
 ];
-const SAY = new Uint8Array(65536);
-for (let i = 1; i < 65536; i++) SAY[i] = SAY[i >> 1] + (i & 1);
 
 // RGBA görüntüyü (uzun kenarı EN) griye çevirir
 export function gri(px, w, h) {
@@ -118,6 +116,82 @@ function koseler(a, es) {
     return true;
   }).map((p) => [p % w, floor(p / w), puan[p]]);
 }
+/* ışığa ve bakış açısına dayanıklı ikinci imza: noktanın çevresindeki 4 x 4 bölgede kenar yönlerinin dağılımı (128 sayı), rastgele 256 karşılaştırmanın işareti.
+   her karşılaştırma aynı yönün iki bölgesi arasındaki 16 farkın toplamıdır (tek başına yön, imzaya girmez) */
+const IZ = new Uint8Array(256 * 32);
+for (let i = 0; i < IZ.length; i += 2) {
+  const y = floor(zar() * 8),
+    a = floor(zar() * 16),
+    b = (a + 1 + floor(zar() * 15)) % 16;
+  IZ[i] = a * 8 + y;
+  IZ[i + 1] = b * 8 + y;
+}
+const YR = 11; // bakılan karenin yarısı
+const YN = (2 * YR + 1) ** 2,
+  PB = new Uint8Array(YN * 4),
+  PW = new Float32Array(YN * 4); // karenin her noktası en yakın dört bölgeye paylaşılır
+for (let i = 0; i < YN; i++) {
+  const n = 2 * YR + 1,
+    x = i % n,
+    y = floor(i / n),
+    fx = ((x + 0.5) * 4) / n - 0.5,
+    fy = ((y + 0.5) * 4) / n - 0.5,
+    X = floor(fx),
+    Y = floor(fy),
+    g = Math.exp(-((x - YR) ** 2 + (y - YR) ** 2) / 128);
+  for (let k = 0; k < 4; k++) {
+    const a = X + (k & 1),
+      b = Y + (k >> 1);
+    if (a < 0 || b < 0 || a > 3 || b > 3) continue;
+    PB[i * 4 + k] = (b * 4 + a) * 8;
+    PW[i * 4 + k] = g * (k & 1 ? fx - X : 1 - fx + X) * (k & 2 ? fy - Y : 1 - fy + Y);
+  }
+}
+function yonler(f) {
+  // her noktada kenarın gücü ve yönü (0..8)
+  const { g, w, h } = f,
+    M = new Float32Array(w * h),
+    A = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const p = y * w + x,
+        a = g[p + 1] - g[p - 1],
+        b = g[p + w] - g[p - w];
+      M[p] = sqrt(a * a + b * b);
+      if (M[p] >= 0.8) A[p] = ((Math.atan2(b, a) / (2 * PI) + 1) * 8) % 8;
+    }
+  return { M, A };
+}
+const V = new Float32Array(128);
+function tarif(f, q, x, y, d, i) {
+  V.fill(0);
+  const n = 2 * YR + 1;
+  for (let j = 0, k = 0; j < n; j++) {
+    let p = (y + j - YR) * f.w + x - YR;
+    for (let l = 0; l < n; l++, k += 4, p++) {
+      const m = q.M[p];
+      if (m < 0.8) continue;
+      const a = q.A[p],
+        a0 = a | 0,
+        u = (a - a0) * m,
+        t = m - u,
+        a1 = a0 & 7,
+        a2 = (a0 + 1) & 7;
+      for (let c = k; c < k + 4; c++) {
+        V[PB[c] + a1] += t * PW[c];
+        V[PB[c] + a2] += u * PW[c];
+      }
+    }
+  }
+  let t = 1e-6;
+  for (let k = 0; k < 128; k++) t += V[k];
+  for (let k = 0; k < 128; k++) V[k] = sqrt(V[k] / t);
+  for (let r = 0, k = 0; r < 256; r++) {
+    let s = 0;
+    for (const o = k + 32; k < o; k += 2) s += V[IZ[k]] - V[IZ[k + 1]];
+    if (s > 0) d[i * 8 + (r >> 5)] |= 1 << (r & 31);
+  }
+}
 // bir bakışın imzası: { n, d: Uint32Array(n*8), x, y, s (ölçek) } konumlar 0..1000 (uzun kenar)
 export function imza(a) {
   const u = 1000 / max(a.w, a.h),
@@ -126,7 +200,8 @@ export function imza(a) {
   for (let k = 0; k < 4; k++) {
     const b = k ? kucult(a, o) : a;
     if (min(b.w, b.h) < 60) break;
-    const f = bulanik(b, 2);
+    const f = bulanik(b, 2),
+      yn = yonler(bulanik(b, 1));
     let es = 16,
       L = koseler(b, es);
     while (L.length < 170 && es > 5) L = koseler(b, (es -= 3.5));
@@ -135,20 +210,22 @@ export function imza(a) {
       C = b.w / 8;
     for (const q of L) (H[floor(q[0] / C) + "," + floor(q[1] / C)] ||= []).push(q);
     const sec = Object.values(H).flatMap((q) => q.sort((x, y) => y[2] - x[2]).slice(0, k ? 4 : 6));
-    for (const [x, y, p] of sec) N.push([x, y, p, o, f]);
+    for (const [x, y, p] of sec) N.push([x, y, p, o, f, yn]);
     o *= 1.42;
   }
   N.sort((x, y) => y[2] - x[2]);
   N.length = min(N.length, UST);
   const n = N.length,
     d = new Uint32Array(n * 8),
+    e = new Uint32Array(n * 8),
     X = new Uint16Array(n),
     Y = new Uint16Array(n),
     S = new Uint8Array(n);
-  N.forEach(([x, y, , o, f], i) => {
+  N.forEach(([x, y, , o, f, yn], i) => {
+    tarif(f, yn, x, y, e, i);
     for (let q = 0; q < 256; q++) {
-      const e = DES[q];
-      if (f.g[(y + e[1]) * f.w + x + e[0]] < f.g[(y + e[3]) * f.w + x + e[2]]) d[i * 8 + (q >> 5)] |= 1 << (q & 31);
+      const c = DES[q];
+      if (f.g[(y + c[1]) * f.w + x + c[0]] < f.g[(y + c[3]) * f.w + x + c[2]]) d[i * 8 + (q >> 5)] |= 1 << (q & 31);
     }
     X[i] = round(x * o * u);
     Y[i] = round(y * o * u);
@@ -156,36 +233,44 @@ export function imza(a) {
   });
   let ort = 0;
   for (const q of a.g) ort += q;
-  return { n, d, x: X, y: Y, s: S, isik: ort / a.g.length };
+  return { n, d, e, x: X, y: Y, s: S, isik: ort / a.g.length };
 }
-const uzak = (A, i, B, j, son) => {
-  let t = 0;
-  for (let k = 0; k < 8; k++) {
-    const v = A[i + k] ^ B[j + k];
-    t += SAY[v & 65535] + SAY[v >>> 16];
-    if (t >= son) return t;
-  }
-  return t;
+const bit = (v) => {
+  v -= (v >>> 1) & 0x55555555;
+  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+  return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
 };
+const uzak = (A, i, B, j, son) => {
+  let t = bit(A[i] ^ B[j]) + bit(A[i + 1] ^ B[j + 1]) + bit(A[i + 2] ^ B[j + 2]);
+  if (t >= son) return t;
+  t += bit(A[i + 3] ^ B[j + 3]) + bit(A[i + 4] ^ B[j + 4]);
+  if (t >= son) return t;
+  return t + bit(A[i + 5] ^ B[j + 5]) + bit(A[i + 6] ^ B[j + 6]) + bit(A[i + 7] ^ B[j + 7]);
+};
+const HU = new Int32Array(300); // uyan eşlerin yayıldığı kareler
+let damga = 0;
 // iki bakışın uyuşma puanı: aynı kayma ve büyütmeye uyan eş sayısı
 export function puan(A, B, dt = null) {
   const E = [],
     enB = new Int32Array(B.n).fill(-1),
     enU = new Uint16Array(B.n).fill(999),
-    L = [];
+    L = [],
+    yeni = A.e && B.e, // eski kayıtta ikinci imza yoktur, birincisiyle eşlenir
+    dA = yeni ? A.e : A.d,
+    dB = yeni ? B.e : B.d;
   for (let i = 0; i < A.n; i++) {
     let a = 999,
       b = 999,
       j0 = -1;
     for (let j = 0; j < B.n; j++) {
-      const u = uzak(A.d, i * 8, B.d, j * 8, b);
+      const u = uzak(dA, i * 8, dB, j * 8, b);
       if (u < a) {
         b = a;
         a = u;
         j0 = j;
       } else if (u < b) b = u;
     }
-    if (a < 74 && a < 0.84 * b) {
+    if (a < (yeni ? 80 : 74) && a < 0.84 * b) {
       L.push([i, j0, a]);
       if (a < enU[j0]) ((enU[j0] = a), (enB[j0] = i));
     }
@@ -208,17 +293,22 @@ export function puan(A, B, dt = null) {
         s = (ux * vy - uy * vx) / q,
         o = hypot(c, s);
       if (o < 0.45 || o > 2.2 || abs(s) > 0.42 * o) return;
-      let k = 0;
-      const H = new Set();
+      let k = 0,
+        hs = 0;
+      damga++;
       for (const e of E) {
         const X = bx + c * (e[0] - ax) - s * (e[1] - ay),
           Y = by + s * (e[0] - ax) + c * (e[1] - ay);
         if (abs(X - e[2]) < 34 && abs(Y - e[3]) < 34) {
           k++;
-          H.add(floor(e[0] / 70) + "," + floor(e[1] / 70));
+          const h = ((e[0] / 70) | 0) * 16 + ((e[1] / 70) | 0);
+          if (HU[h] !== damga) {
+            HU[h] = damga;
+            hs++;
+          }
         }
       }
-      const t = min(k, H.size * 2.2);
+      const t = min(k, hs * 2.2);
       if (t > en) ((en = t), (eT = [c, s, bx - c * ax + s * ay, by - s * ax - c * ay]));
     };
   if (n < 26) {
@@ -231,16 +321,35 @@ export function puan(A, B, dt = null) {
     }
   return { p: en, es: n, T: eT };
 }
-// odaları puanlar: odalar = [{ id, bakis: [imza…] }]
-export function tani(im, odalar) {
-  const S = odalar
-    .map((o) => {
-      const P = o.bakis.map((b) => puan(im, b).p).sort((a, b) => b - a);
-      return { id: o.id, p: (P[0] || 0) + 0.5 * max(0, (P[1] || 0) - 5) };
-    })
-    .sort((a, b) => b.p - a.p);
-  return S;
+// kaba eleme: yeni bakışın her üç noktasından biri, saklı bakışta açık farkla en yakınını buluyor mu
+function kaba(A, B) {
+  const yeni = A.e && B.e,
+    dA = yeni ? A.e : A.d,
+    dB = yeni ? B.e : B.d,
+    n = min(B.n, 260);
+  let t = 0;
+  for (let i = 0; i < A.n; i += 3) {
+    let a = 90,
+      b = 90;
+    for (let j = 0; j < n; j++) {
+      const u = uzak(dA, i * 8, dB, j * 8, b);
+      if (u < a) {
+        b = a;
+        a = u;
+      } else if (u < b) b = u;
+    }
+    if (a < 0.86 * b) t += 1 + (90 - a) / 60;
+  }
+  return t;
 }
+// bir odanın puanı: en umutlu iki saklı bakış ince eşlenir
+export function odaPuan(im, o) {
+  const L = o.bakis.map((b) => [b, o.bakis.length > 3 ? kaba(im, b) : 1]).sort((a, b) => b[1] - a[1]).slice(0, 2),
+    P = L.map(([b]) => ({ ...puan(im, b), b })).sort((a, b) => b.p - a.p);
+  return { id: o.id, p: (P[0]?.p || 0) + 0.5 * max(0, (P[1]?.p || 0) - 5) - (P[0]?.b.e && im.e ? 0 : 1), P }; // eski imza yabancı odayla daha çok karışır
+}
+// odaları puanlar: odalar = [{ id, bakis: [imza…] }]
+export const tani = (im, odalar) => odalar.map((o) => odaPuan(im, o)).sort((a, b) => b.p - a.p);
 // art arda gelen bakışları toplar; emin olunca odayı söyler
 export class Taniyici {
   constructor(odalar) {
@@ -253,11 +362,13 @@ export class Taniyici {
     this.son = null;
   }
   bak(im) {
+    return this.isle(tani(im, this.odalar));
+  }
+  isle(S) {
     this.sayi++;
-    const S = tani(im, this.odalar);
     this.son = S;
     for (const k in this.top) this.top[k] *= 0.8;
-    for (const { id, p } of S) this.top[id] = (this.top[id] || 0) + max(0, p - 5.5);
+    for (const { id, p } of S) this.top[id] = (this.top[id] || 0) + max(0, p - TABAN);
     const L = Object.entries(this.top).sort((a, b) => b[1] - a[1]),
       [id, t] = L[0] || [null, 0],
       iki = L[1]?.[1] || 0;
@@ -265,7 +376,8 @@ export class Taniyici {
     return t >= ESIK && t > 2 * iki + 2 ? id : null;
   }
 }
-export const ESIK = 11;
+export const ESIK = 11,
+  TABAN = 7.5; // gerçek oda fotoğraflarında yabancı odanın puanı en çok 11, kendi odasınınki ortanca 100'ün üstünde (tanifoto.mjs)
 /* saklama: imzalar küçük metne çevrilir */
 const m64 = (b) => {
     let s = "";
@@ -280,6 +392,7 @@ export const yaz = (m) => ({
   x: m64(new Uint8Array(m.x.buffer)),
   y: m64(new Uint8Array(m.y.buffer)),
   s: m64(m.s),
+  ...(m.e && { e: m64(new Uint8Array(m.e.buffer)) }),
 });
 export const ac = (o) => ({
   n: o.n,
@@ -288,4 +401,5 @@ export const ac = (o) => ({
   x: new Uint16Array(b64(o.x).buffer),
   y: new Uint16Array(b64(o.y).buffer),
   s: b64(o.s),
+  ...(o.e && { e: new Uint32Array(b64(o.e).buffer) }),
 });

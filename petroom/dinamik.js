@@ -22,6 +22,8 @@ export const DINAMIK = {
   kartal: { ivme: 0.8, fren: 1.3, donS: 0.35, yari: 0.2, yat: 0, agr: 0, zip: 0.5, on: 0, onH: 5, by: [-70, 110], bd: 150, bas: [-60, 80], kd: 40, ucIvme: 2.3, ucFren: 1.7, ucDon: 3.3, ucYat: 0.32 },
 };
 const { max, min, abs, sqrt, sign } = Math;
+// ev boyuna küçülen hayvanın gezinti hızı: √boy'un üstüne en çok üçte bir (gerçek yürüyüşün Froude sayısına yaklaşır)
+export const evHiz = (o) => min(1.35, max(1, o ** -0.3));
 // yumuşak sınır: sınırın son çeyreğine kadar aynen geçer, sonra yaslanır; hiç aşmaz
 export const sinirla = (x, a, b) => {
   const s = x > 0 ? b : -a,

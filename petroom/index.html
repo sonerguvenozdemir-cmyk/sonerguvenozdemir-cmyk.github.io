@@ -16,15 +16,15 @@
           "./araba.js": "./araba.js?s=cb8eaafb",
           "./ciftlik.js": "./ciftlik.js?s=b54230ec",
           "./civciv.js": "./civciv.js?s=6fb71bc1",
-          "./dinamik.js": "./dinamik.js?s=7c49ffcd",
-          "./esya.js": "./esya.js?s=2b0f384c",
-          "./evcil.js": "./evcil.js?s=b8e7c29d",
-          "./gorunum.js": "./gorunum.js?s=ffefa7c6",
-          "./harita.js": "./harita.js?s=36afd841",
-          "./hayvan.js": "./hayvan.js?s=3a83f176",
+          "./dinamik.js": "./dinamik.js?s=557b97fd",
+          "./esya.js": "./esya.js?s=fd6d0c72",
+          "./evcil.js": "./evcil.js?s=08ec5706",
+          "./gorunum.js": "./gorunum.js?s=df416b7f",
+          "./harita.js": "./harita.js?s=6bafff82",
+          "./hayvan.js": "./hayvan.js?s=85491825",
           "./huner.js": "./huner.js?s=bd6cdfb0",
           "./isci.js": "./isci.js?s=6ef9b48e",
-          "./kamera3.js": "./kamera3.js?s=d569e8e6",
+          "./kamera3.js": "./kamera3.js?s=df04f36e",
           "./kucuk.js": "./kucuk.js?s=9445b639",
           "./kumes.js": "./kumes.js?s=f4733f9f",
           "./kus.js": "./kus.js?s=9a8b8dce",
@@ -32,7 +32,7 @@
           "./oda.js": "./oda.js?s=01925be0",
           "./paylas.js": "./paylas.js?s=f588b8b7",
           "./sepet.js": "./sepet.js?s=7e3f4a16",
-          "./taniyici.js": "./taniyici.js?s=99f1a9b9",
+          "./taniyici.js": "./taniyici.js?s=c8bf8948",
           "./yasam.js": "./yasam.js?s=c5503923",
           "./yuksek.js": "./yuksek.js?s=592f7d3f"
         }
@@ -348,6 +348,7 @@
         font-weight: 600;
         font-size: 1.05rem;
         line-height: 1.2;
+        overflow-wrap: anywhere;
         pointer-events: auto;
       }
       .soz a {
@@ -357,6 +358,26 @@
         display: inline-flex;
         align-items: center;
         gap: 12px;
+      }
+      /* hayvan ekranda değilken ne yanda olduğu: kenarda küçük, sakin bir pati izi */
+      .izi {
+        position: absolute;
+        z-index: 1;
+        width: 44px;
+        height: 44px;
+        margin: -22px 0 0 -22px;
+        opacity: 0;
+        transition: opacity 0.6s;
+        pointer-events: none;
+        filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.55));
+      }
+      .izi.var {
+        opacity: 0.85;
+      }
+      .izi svg {
+        display: block;
+        width: 100%;
+        height: 100%;
       }
       .dalga {
         position: absolute;
@@ -1100,6 +1121,8 @@
         z-index: 2;
         left: 14px;
         bottom: calc(98px + env(safe-area-inset-bottom));
+        max-width: calc(100% - 28px);
+        overflow-wrap: anywhere;
         background: var(--kagit);
         border-radius: 16px;
         padding: 7px 12px;
@@ -1285,6 +1308,14 @@
           font-size: clamp(0.8rem, 3.7vw, 1.5rem);
         }
       }
+      /* dar telefonda alttaki iki yuvarlak düğme bu yazının üstüne binmesin */
+      @media (max-width: 385px) {
+        .buyuk {
+          max-width: calc(100vw - 180px);
+          padding: 0 10px;
+          line-height: 1.15;
+        }
+      }
       @media (min-width: 600px) {
         .izgara {
           gap: 12px;
@@ -1430,6 +1461,9 @@
     <section class="oda" id="oda" hidden aria-label="Kamera">
       <video id="goruntu" playsinline muted></video>
       <canvas id="odaTuval"></canvas>
+      <div class="izi" id="izi" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="#fffaf0"><ellipse cx="12" cy="16" rx="5" ry="4.300" /><ellipse cx="5.200" cy="10.800" rx="1.900" ry="2.600" /><ellipse cx="9.500" cy="6.600" rx="2" ry="2.800" /><ellipse cx="14.500" cy="6.600" rx="2" ry="2.800" /><ellipse cx="18.800" cy="10.800" rx="1.900" ry="2.600" /></svg>
+      </div>
       <div class="soz" id="soz" role="status" hidden><p></p></div>
       <button class="cik" id="cik" type="button" aria-label="Kamerayı kapat">
         <svg width="26" height="26" viewBox="0 0 24 24" stroke="#fffaf0" stroke-width="4" stroke-linecap="round" aria-hidden="true">
@@ -2161,8 +2195,24 @@
             if (no === acilis) kameraHata(e, o);
           }
         }
+        // hayvan ekranda değilse kenarda ona dönük pati izi
+        let izSaat = 0;
+        function izGoster() {
+          const p = oda.hidden ? null : kamera?.yonIsaret?.(),
+            e = $("izi");
+          e.classList.toggle("var", !!p);
+          if (!p) return;
+          // üstteki sözün ve alttaki düğmelerin üstüne binmez
+          const w = innerWidth,
+            h = innerHeight,
+            alt = Math.max(h * 0.3, h - 190);
+          e.style.left = Math.min(w - 32, Math.max(32, p.x * w)) + "px";
+          e.style.top = Math.min(alt, Math.max(Math.min(130, alt), p.y * h)) + "px";
+          e.firstElementChild.style.transform = `rotate(${p.a + Math.PI / 2}rad)`;
+        }
         async function kameraKur() {
           const { Kamera } = await kamYukle();
+          izSaat ||= setInterval(izGoster, 200);
           return (kamera ||= new Kamera({
             kap: oda,
             tuval: $("odaTuval"),
@@ -2768,11 +2818,22 @@
           k.drawImage(v, 0, 0, bakTuval.width, bakTuval.height);
           return k;
         }
-        function bakisAl() {
+        function griAl() {
           const k = kareAl(EV.EN);
           if (!k) return null;
           const { data, width, height } = k.getImageData(0, 0, bakTuval.width, bakTuval.height);
-          return EV.imza(EV.gri(data, width, height));
+          return EV.gri(data, width, height);
+        }
+        // göz yeni bir kare anladıysa o kare (eşyaların yeriyle birlikte), yoksa şimdiki görüntü
+        let sonEk = null;
+        function bakisAl() {
+          const g = kamera?.goru;
+          if (g?.ek && g.ek !== sonEk) {
+            sonEk = g.ek;
+            return EV.imza(g.ek, g);
+          }
+          const a = griAl();
+          return a && EV.imza(a);
         }
         const fotoAl = () => {
           kareAl(900);
@@ -2978,13 +3039,18 @@
             }
           }, 480);
         }
+        // odanın başka ışıktaki, başka köşeden hâlini de öğrenir. Eski kayıtta (ikinci imzası yok) yeni bakış hep eklenir, eskiler kalır
+        const yeniler = (o) => o.bakis.filter((q) => q.e);
         function ogren(o, b) {
-          if (!b || b.n < 120) return;
-          const en = Math.max(...o.bakis.map((q) => EV.puan(b, q).p));
-          if (en > 70) return;
-          if (o.bakis.length >= 28) o.bakis.splice(12, 1);
+          if (!b || b.n < 120) return false;
+          if ((EV.odaPuan(b, { bakis: yeniler(o) }).P[0]?.p || 0) > 70) return false;
+          if (o.bakis.length >= 28) {
+            const i = o.bakis.findIndex((q) => !q.e);
+            o.bakis.splice(i < 0 ? 12 : i, 1);
+          }
           o.bakis.push(b);
-        } // odanın başka ışıktaki, başka köşeden hâlini de öğrenir
+          return true;
+        }
         async function bulundu(o, b) {
           clearInterval(bakSaat);
           kip = "bakim";
@@ -3146,14 +3212,24 @@
         // kamera açıkken başka odaya geçilirse oradaki hayvan gelir
         function nobet() {
           clearInterval(bakSaat);
-          if (ODALAR.filter((o) => o.bakis.length).length < 2) return;
+          const cok = ODALAR.filter((o) => o.bakis.length).length > 1;
+          // eski ya da az bakışlı kayıt, hayvan odadayken sessizce tazelenir: yalnız bu oda olduğu kesin bakışlar eklenir
+          let taze = buOda.bakis.length && !buOda.misafir && yeniler(buOda).length < 7 ? 60 : 0;
+          if (!cok && !taze) return;
           tanir = new EV.Taniyici(ODALAR);
           let ayni = "",
             kez = 0;
           bakSaat = setInterval(() => {
             const b = bakisAl();
             if (!b || !buOda) return;
-            const id = tanir.bak(b);
+            const id = cok ? tanir.bak(b) : "";
+            if (taze) {
+              taze--;
+              const p = (cok ? tanir.son.find((q) => q.id === buOda.id) : EV.odaPuan(b, buOda))?.p;
+              if (p > 20 && ogren(buOda, b)) birazdanKaydet();
+              if (yeniler(buOda).length >= 7) taze = 0;
+              if (!taze && !cok) return clearInterval(bakSaat);
+            }
             if (id && id !== buOda.id) {
               kez = id === ayni ? kez + 1 : 1;
               ayni = id;

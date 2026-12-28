@@ -105,19 +105,19 @@ function suYuzey(r, renk, saydam) {
   m.normalMap.repeat.set(1.6, 1.6);
   m.normalScale.setScalar(0.16 * kd * kd);
   // su: ortası koyu, kenarı açık; dibinde oynaşan ışık çizgileri; alçaktan bakınca saydamlığı azalır, yansıması artar
-  const su = saydam < 1 && { suT: { value: 0 }, suR: { value: r }, los: GOR.los };
+  const su = saydam < 1 && { suT: { value: 0 }, suR: { value: r }, suL: GOR.los };
   if (su) {
     m.envMapIntensity = 0.5 + 0.8 * kd;
     m.onBeforeCompile = (h) => {
       Object.assign(h.uniforms, su);
       h.vertexShader = "varying vec2 vSu;\n" + h.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvSu=position.xz;");
       h.fragmentShader =
-        "varying vec2 vSu;uniform float suT,suR;\n" +
+        "varying vec2 vSu;uniform float suT,suR;uniform vec3 suL;\n" +
         h.fragmentShader.replace(
           "#include <opaque_fragment>",
           `{float d=length(vSu)/suR;vec2 p=vSu*13./suR+normal.xy*.8;
 float q=sin(p.x+suT*1.1+sin(p.y*.7+suT*.8))+sin(p.y*1.2-suT*.9+sin(p.x*.8-suT*.6));
-outgoingLight=outgoingLight*mix(.74,1.06,d*d)+los*vec3(.85,1.,.96)*pow(1.-abs(q)*.5,7.)*.13*(1.-.5*d);
+outgoingLight=outgoingLight*mix(.74,1.06,d*d)+suL*vec3(.85,1.,.96)*pow(1.-abs(q)*.5,7.)*.13*(1.-.5*d);
 float f=pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.);
 diffuseColor.a=mix(diffuseColor.a,.96,max(f,smoothstep(.93,1.,d)*.5));}
 #include <opaque_fragment>`,

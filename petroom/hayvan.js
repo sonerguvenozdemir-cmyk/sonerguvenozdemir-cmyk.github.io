@@ -2197,7 +2197,7 @@ export class Hayvan {
     }
     const v = hypot(this.vx, this.vz),
       hiz = v + abs(this.wy) * max(0.12, this.govdeBoy * 0.95),
-      Fr = hiz / sqrt(9.8 * H),
+      Fr = (hiz * sqrt(this.oran || 1)) / sqrt(9.8 * H), // gerçek boydaki Froude sayısı
       gez = yum(0.02, 0.12, Fr) * (this.ucS > 0.004 || this.hava ? 0 : 1) * (1 - yum(0, 0.3, this.kaySS));
     this.yw = yakla(this.yw, gez, 7, dt);
     const yw = this.yw;
@@ -2488,7 +2488,7 @@ export class Hayvan {
     // yerinde dönerken adımlar kısalır: bacak gerilmez, ayak uzağa atılmaz
     const donPay = a.donK || a.donAdim ? min(1, (abs(this.wy) * this.govdeBoy * 0.95) / max(0.05, hiz)) : 0,
       L0 = H * (sekiyor ? 2.5 : (0.85 + 1.15 * min(1, Fr)) * (1 - 0.42 * donPay) * (a.adim ?? 1)),
-      f = max(sekiyor ? 1.7 : (a.agir ? 0.5 : 0.62) / sqrt(max(0.3, H)), hiz / L0),
+      f = max(sekiyor ? 1.7 : (a.agir ? 0.5 : 0.62) / sqrt(max(0.12, H * (this.oran || 1))), hiz / L0),
       duty = sekiyor ? 0.3 : (a.agir ? 0.7 : 0.64) - 0.2 * this.kos;
     const FZ = sekiyor ? [0.5, 0.455, 0, 0.025] : this.faz0.map((x, i) => x + ((a.kosFaz || [0.5, 1, 0, 0.5])[i] - x) * this.kos);
     if (B.length) {

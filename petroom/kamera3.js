@@ -1,9 +1,9 @@
 // Telefon kamerasında gerçek üç boyutlu hayvan: bakılan yüzeye konar, yürür ya da uçar, kendi sesini çıkarır, dokununca huyuna göre karşılık verir.
 // Telefon odayı ölçebiliyorsa (WebXR) zemin, masa ve duvar gerçek uzaklığıyla kullanılır; ölçemiyorsa kamera görüntüsü ve yön algılayıcısıyla yerleşir.
 import * as T from "three";
-import { ortDerin, kareden } from "./gorunum.js";
+import { ortDerin, kareden, keskinlik } from "./gorunum.js";
 import { yum, yakla, ara } from "./hayvan.js";
-import { sur, donHizi } from "./dinamik.js";
+import { sur, donHizi, evHiz } from "./dinamik.js";
 import { GOR, TON, TON_U, losCiz, YUZEY, YUZEY_V, YUZEY_VK, YUZEY_R, YUZEY_P, YANSI } from "./gorunum.js";
 import {
   esitle,
@@ -34,8 +34,9 @@ const sar = (a) => atan2(sin(a), cos(a)),
 // derinlik görüntüsü iridir: dokuz komşusu ayrı ayrı sınanıp karıştırılır, eşyanın arkasında kalan kenar basamaksız ve yumuşak kesilir
 const DERINLIK = `
 #ifdef ODA
-uniform sampler2D der;uniform mat4 derM;uniform vec3 derB;varying float uzak;
-float ondeT(ivec2 p,ivec2 n){vec2 h=texelFetch(der,clamp(p,ivec2(0),n-1),0).rg*255.;float d=(h.x+h.y*256.)*derB.z;return d<.15?1.:1.-smoothstep(.02,.09+.025*d,uzak-d-.03);}
+uniform sampler2D der;uniform mat4 derM;uniform vec3 derB;uniform float derG;varying float uzak;
+float ondeD(vec2 h){float d=(h.x+h.y*256.)*derB.z;return d<.15?1.:1.-smoothstep(.02,.09+.025*d,uzak-d-.03);}
+float ondeT(ivec2 p,ivec2 n){vec4 h=texelFetch(der,clamp(p,ivec2(0),n-1),0)*255.;float o=ondeD(h.rg);return derG<1.?mix(ondeD(h.ba),o,derG):o;}
 float onde(){if(derB.z<=0.)return 1.;ivec2 n=textureSize(der,0);vec4 q=derM*vec4(gl_FragCoord.x/derB.x,1.-gl_FragCoord.y/derB.y,0.,1.);vec2 s=q.xy/q.w*vec2(n);ivec2 i=ivec2(floor(s));vec2 f=s-floor(s),a=.5*(1.-f)*(1.-f),c=.5*f*f,b=1.-a-c;
 vec3 X=vec3(a.x,b.x,c.x),Y=vec3(a.y,b.y,c.y);float o=0.;for(int y=0;y<3;y++)for(int x=0;x<3;x++)o+=X[x]*Y[y]*ondeT(i+ivec2(x-1,y-1),n);return smoothstep(.12,.88,o);}
 #endif`;
@@ -237,6 +238,7 @@ class Isik {
     );
     if (yon) H.yon = yon;
     if (ek?.sert != null) H.sert = ek.sert;
+    if (ek?.kara) (H.kara ||= new T.Color()).setRGB(...ek.kara.map((v) => max(0.006, min(0.13, v * 0.75))));
     if (ek?.zem) {
       // rengi alınır, parlaklığı odanınkine oranlanır: koyu halı az, açık parke çok yansıtır
       const z = ek.zem.map((v) => (v / 255) ** 2.2),
@@ -268,7 +270,8 @@ class Isik {
       .multiply(this.renk)
       .lerp((this.lamR ||= new T.Color(1.15, 0.7, 0.36)), 0.8 * lam);
     this.g.intensity = 2.3 * this.guc ** (1.15 - 0.27 * lam);
-    this.gren = yakla(this.gren || 0, H.gren || 0, 1, k);
+    this.gren = yakla(this.gren || 0, H.grenO ?? H.gren ?? 0, 1, k);
+    if (H.kara) (this.kara ||= new T.Color(0.012, 0.012, 0.012)).lerp(H.kara, k);
   }
   // malzemelerin ortak değerleri: her çizimden önce yazılır, çünkü karttaki hayvanlar da aynı değerleri kullanır
   yaz() {
@@ -280,6 +283,7 @@ class Isik {
       .multiply(this.renk)
       .multiplyScalar((this.lam || 0) ** 1.5 * 0.85);
     GOR.gren.value = this.gren || 0;
+    if (this.kara) GOR.kara.value.copy(this.kara);
     GOR.an.value = (GOR.an.value + 0.1373) % 1;
     GOR.tuyA.value = yakla(GOR.tuyA.value, this.tuy ?? 1, 2.5, 0.016); // basamak inerken tüy deseni bir anda silinmez
     if (GOR.tuyA.value < 0.01) GOR.tuyA.value = 0;
@@ -314,7 +318,7 @@ class Isik {
     const yy = c.yer.y + (c.golgeY || 0); // yüksek yere konmuşsa gölge oraya düşer
     this.yer.position.set(p.x, yy + 0.002, p.z);
     this.yer.scale.setScalar(c.golgeY ? (c.golgeDar ? 0.04 : 0.34) : b * 3.4);
-    this.yer.material.opacity = 0.34 * c.gor * (c.ucus ? 0.7 : 1) * (0.55 + 0.45 * min(1, this.guc));
+    this.yer.material.opacity = 0.46 * c.gor * (c.ucus ? 0.7 : 1) * (0.55 + 0.45 * min(1, this.guc));
     // dağınık ışıkta gölge soluk ve yumuşak, tek pencere ya da lambada koyu ve belirgin
     this.yer.material.opacity *= 0.95 + 0.35 * this.sert;
     this.gol.value.x = this.golN ? 0.1 - 0.05 * this.sert : 0;
@@ -342,7 +346,7 @@ class Isik {
     this.leke.visible &&= !c.golgeDar;
     this.leke.scale.set(c.gen * 1.9 * (1 + y * 0.3), 1, c.en * 1.15 * (1 + y * 0.3));
     if (c.golgeY) this.leke.scale.set(c.gen * 1.2, 1, c.en * 0.5);
-    this.leke.material.uniforms.a.value = (0.42 * c.gor) / (1 + y * 3);
+    this.leke.material.uniforms.a.value = (0.6 * c.gor) / (1 + y * 3);
     let n = 0;
     for (const ad in c.esyalar || {}) {
       const e = c.esyalar[ad];
@@ -367,7 +371,7 @@ class Isik {
         v.copy(q.p).applyMatrix4(c.h3.F[q.e]).applyMatrix4(o.matrixWorld);
         const u = max(0, v.y - yy) / (q.r * k),
           R = q.r * k * (2.5 + 0.8 * min(2, u));
-        this.lm.makeScale(R, (2.7 * c.gor) / (1 + 2.2 * u), R).setPosition(v.x, yy + 0.0045 + n * 0.0001, v.z);
+        this.lm.makeScale(R, (3 * c.gor) / (1 + 2.2 * u), R).setPosition(v.x, yy + 0.0045 + n * 0.0001, v.z);
         this.lekeler.setMatrixAt(n++, this.lm);
       }
     }
@@ -416,7 +420,8 @@ export class Canli {
     const A = (this.tam ||= { S: this.S, en: this.en, gen: this.gen, H: this.H, hiz0: this.hiz0, don0: this.don0 });
     this.olcek = this.olc = s;
     for (const k of ["S", "en", "gen", "H"]) this[k] = A[k] * s;
-    this.hiz0 = A.hiz0 * Math.sqrt(s);
+    this.hiz0 = A.hiz0 * Math.sqrt(s) * evHiz(s);
+    this.h3.oran = s;
     this.don0 = A.don0 / Math.sqrt(s);
     this.kok.scale.setScalar(s);
   }
@@ -1032,8 +1037,8 @@ function arKor(v) {
 }
 export const KALITE = [
   { kabuk: 0, tuy: 0, nokta: 1.15, golge: 512, ara: 2, xr: 0.75, gol: 0 },
-  { kabuk: 1, tuy: 1, nokta: 1.6, golge: 768, ara: 1, xr: 0.9, gol: 10 },
-  { kabuk: 2, tuy: 1, nokta: 2, golge: 1024, ara: 1, xr: 1, gol: 16 },
+  { kabuk: 1, tuy: 1, nokta: 1.6, golge: 768, ara: 1, xr: 0.9, gol: 16 },
+  { kabuk: 2, tuy: 1, nokta: 2, golge: 1024, ara: 1, xr: 1, gol: 20 },
 ];
 /* ---- kamera ---- */
 const BOSD = () => {
@@ -1057,7 +1062,7 @@ export class Kamera {
     Object.assign(this, { kap, tuval, video, soz, bitti, duzeGecti });
     this.sesCal = cal;
     this.sesAgiz = agiz;
-    this.oda = { der: { value: BOSD() }, derM: { value: new T.Matrix4() }, derB: { value: new T.Vector3() } };
+    this.oda = { der: { value: BOSD() }, derM: { value: new T.Matrix4() }, derB: { value: new T.Vector3() }, derG: { value: 1 } };
     this.s = new T.Scene();
     this.kam = new T.PerspectiveCamera(62, 1, 0.02, 40);
     this.kare = this.kare.bind(this);
@@ -1099,6 +1104,45 @@ export class Kamera {
       this.kalite--;
       this.kaliteKur();
     }
+  }
+  // çizimin nokta yoğunluğu: kamera görüntüsü ne kadar keskinse hayvan da o kadar (daha keskini yapıştırılmış durur, telefonu da boşuna yorar)
+  nokta() {
+    const O = this.gorOlc,
+      n = min(globalThis.devicePixelRatio || 1, KALITE[this.kalite].nokta);
+    return O?.s ? min(n, max(1.3, Math.round((5 * O.vpc) / O.s) / 10)) : n;
+  }
+  // ölçülecek parçanın yeri: karenin orta ve alt yanında gezer
+  keskinYer(w, h, n, i) {
+    return [Math.floor((w - n) * [0.5, 0.2, 0.8, 0.35, 0.65][i % 5]), Math.floor((h - n) * [0.55, 0.75, 0.4, 0.9][i % 4])];
+  }
+  keskinBak(px, n, vpc) {
+    const O = keskinlik(px, n, (this.gorOlc ||= {}));
+    O.n = (O.n || 0) + 1;
+    O.vpc = vpc;
+    if (O.gren != null) this.isik.hedef.grenO = max(0.004, min(0.034, O.gren / 255 / 0.41));
+  }
+  // kamera görüntüsünden küçük bir parça olduğu gibi alınır; hayvan gelmeden birkaç kez, sonra seyrek
+  keskinOlc() {
+    const V = this.video,
+      O = this.gorOlc;
+    if ((O?.n || 0) > 24 || this.xr) return;
+    const c = (this.parcaT ||= document.createElement("canvas")),
+      n = 160,
+      [x, y] = this.keskinYer(V.videoWidth, V.videoHeight, n, O?.n || 0);
+    if (V.videoWidth < n || V.videoHeight < n) return;
+    if (c.width !== n) c.width = c.height = n;
+    try {
+      const k = c.getContext("2d", { willReadFrequently: true });
+      k.drawImage(V, x, y, n, n, 0, 0, n, n);
+      const px = k.getImageData(0, 0, n, n)?.data;
+      if (px?.length === n * n * 4) this.keskinBak(px, n, min(V.videoWidth / innerWidth, V.videoHeight / innerHeight));
+    } catch {
+      return;
+    }
+    // hayvan ekrandayken yoğunluk ancak çok saptıysa değişir
+    const N = this.nokta(),
+      e = this.r?.getPixelRatio?.() ?? N;
+    if (abs(N - e) > (this.canli ? 0.35 : 0.05)) this.boyla?.();
   }
   static async xrVar() {
     try {
@@ -1218,11 +1262,18 @@ export class Kamera {
         const o = this.xr;
         this.xr = null;
         if (o) await oturumBitir(o); // yarıda kalan oturum açık kalmaz
-        if (e && e.name === "NotAllowedError") throw e;
+        if (e && e.name === "NotAllowedError") {
+          this.gozKapat();
+          throw e;
+        }
         if (!this.acik) return "kapandi";
       }
     this.haritaKur(false);
-    return this.acVideo();
+    const no = this.gozNo;
+    return this.acVideo().catch((e) => {
+      if (no === this.gozNo) this.gozKapat(); // izin verilmedi: gözün işçisi boşuna açık kalmaz
+      throw e;
+    });
   }
   haritaKur(xr) {
     this.harita = xr ? new Harita() : new Harita({ zemin: 0, unutma: 8 });
@@ -1253,6 +1304,8 @@ export class Kamera {
   }
   /* -- odayı gören göz (oda.js): kamera açılınca hemen yüklenir; saniyede en çok bir kare, oda öğrenilince seyrek -- */
   gozKur() {
+    this.gozcu?.kapat?.();
+    this.gozcu = null;
     const no = (this.gozNo = (this.gozNo || 0) + 1);
     this.gozDurum = "yukleniyor";
     this.gozMesgul = false;
@@ -1371,7 +1424,7 @@ export class Kamera {
       xr = this.xr;
     // yer aranırken iki karede bir, karenin alt üçte ikisine yakından bakılır
     const y0 = this.bekleyen && this.goru && !this.gorular[0]?.y0 ? 1 / 3 : 0;
-    let P, q, B, der, kare;
+    let P, q, B, der, kare, ek;
     if (xr) {
       const v = this.xrV,
         oturum = this.xr;
@@ -1401,6 +1454,7 @@ export class Kamera {
       P = this.kam.projectionMatrix.clone();
       q = this.kam.quaternion.clone();
       kare = this.butunKare(y0);
+      if (!y0) ek = this.kareAni?.(); // oda tanıma: gözün gördüğü anın gri karesi, sınıflarıyla eşleşsin
       B = this.bakisim(P, q, this.goz_, ...this.gorunen());
     }
     const no = this.gozNo,
@@ -1422,7 +1476,7 @@ export class Kamera {
         supheli(R); // zemin sanılan sehpa, yorgan ayıklanır
         if (y0) R = kesitAc(R, y0);
         else if (!xr && !this.yonum) B = this.egimSez(R, B, P, q);
-        this.goruldu({ ...R, ...B, der: der || null, an, zemin: xr ? H.zemin : 0 });
+        this.goruldu({ ...R, ...B, ek, der: der || null, an, zemin: xr ? H.zemin : 0 });
         // ilk karelerde sık, hayvan konunca seyrek; bilinmeyen yere dönülünce yeniden sık bakar. Yavaş telefon dinlenerek bakar
         const ms = (this.gozcu.ms || 0) / 1000;
         this.gozT = this.bekleyen || !this.canli ? max(0.2, 0.8 - ms) : max(ms * 2, this.goruN < 12 ? 1.6 : 3.5);
@@ -1491,7 +1545,7 @@ export class Kamera {
     if (!k || !s) return B;
     s.kx += f * k;
     s.x += f * k;
-    if (abs(f * k) > 0.004) this.izci.L = []; // köşelerin yeri eski eğimle yazılmıştı
+    if (abs(f * k) > 0.004) ((this.izci.L = []), (this.izci.AN = [])); // köşelerin yeri eski eğimle yazılmıştı
     const E = new T.Euler().setFromQuaternion(q, "YXZ");
     E.x += f * k;
     return this.bakisim(P, new T.Quaternion().setFromEuler(E), B.goz, ...this.gorunen());
@@ -1537,7 +1591,8 @@ export class Kamera {
     // bir bakışın zemin dediğine öbürü eşya diyorsa göz emin değildir (telefonun eğilmesi sayılmaz: yerdeki aynı noktalar karşılaştırılır); iki kare ancak birbirini tam tutuyorsa yeter
     const G = this.gorular.slice(0, 3),
       erken = this.goruN < 3;
-    if (G.some((q, i) => i && gozUyum(G[0], q, H.zemin) < (erken ? 0.9 : 0.78)) || (erken && G[0].alt < 0.12)) return null;
+    if (G.some((q, i) => i && gozUyum(G[0], q, H.zemin) < (erken ? 0.9 : t > 4 ? 0.5 : 0.78)) || // uzun sürdüyse bütün kare değil, hayvanın basacağı yer her bakışta zemin olsun yeter (konBul)
+       (erken && G[0].alt < 0.12)) return null;
     const q = this.xr ? this.yonX : this.kam.quaternion,
       d = new T.Vector3(0, 0, -1).applyQuaternion(q),
       { en, gen, S } = this.tamBoy(c),
@@ -1552,6 +1607,7 @@ export class Kamera {
           goru: G,
           alan,
           dar,
+          yakin: t > 5, // başka yer yoksa eşyanın hemen ardı da olur: ayaklarının altı görünsün yeter
           enAz: t > 3.8 ? 0.62 : 0.8, // aşağı bakan telefonda boş yer ayak dibinde olabilir
           dolu,
           ideal: max(1.25, min(2.4, 1 + max(en, S) * s * 1.1)),
@@ -1570,11 +1626,15 @@ export class Kamera {
         const p = dene(s, t > 4 ? 2 : 1);
         if (p) return { ...p, s };
       }
-    if (t > 3) this.yonIpucu = this.bosYon(alan, dolu, max(gen * 0.5, en * 0.2) * L.at(-1) + 0.08, d);
+    // sığacak yer henüz görülmediyse en geniş boşluğun yanı söylenir: o yana dönünce gerisi de görülür
+    if (t > 2.4) {
+      const r = max(gen * 0.5, en * 0.2) * L.at(-1) + (t > 4 ? 0.03 : 0.08);
+      this.yonIpucu = this.bosYon(alan, dolu, r, d, B) || this.bosYon(alan, dolu, 0.07, d, B);
+    }
     return null;
   }
   // ekranda sığacak yer yokken az önce görülmüş en geniş boş zemin ne yanda: "sol" | "sag" | "asagi" | null
-  bosYon({ N, x0, z0, D: U }, dolu, R, d) {
+  bosYon({ N, x0, z0, D: U }, dolu, R, d, B) {
     const g = this.goz_,
       b = atan2(d.x, d.z);
     let iyi = null;
@@ -1586,9 +1646,11 @@ export class Kamera {
       if (u < 0.6 || u > 3 || dolu(x, z)) continue;
       const a = sar(atan2(x - g.x, z - g.z) - b),
         p = U[i] - 0.1 * abs(a);
-      if (!iyi || p > iyi.p) iyi = { p, a, e: atan2(this.harita.zemin - g.y, u) - Math.asin(d.y) };
+      if (!iyi || p > iyi.p) iyi = { p, a, k: B.ekran(x - g.x, this.harita.zemin - g.y, z - g.z), e: atan2(this.harita.zemin - g.y, u) - Math.asin(d.y) };
     }
     if (!iyi) return null;
+    // ekranın neresinde: kenardaysa o yana, ortada ama alttaysa aşağı
+    if (iyi.k) return iyi.k[0] < 0.3 ? "sol" : iyi.k[0] > 0.7 ? "sag" : iyi.k[1] > 0.78 ? "asagi" : null;
     if (iyi.e < -0.2 && abs(iyi.a) < 0.5) return "asagi";
     return iyi.a > 0.2 ? "sol" : iyi.a < -0.2 ? "sag" : null;
   }
@@ -1653,8 +1715,9 @@ export class Kamera {
         B.ekran(dx - b, y + boy, dz + a),
         B.ekran(dx + b, y + boy, dz - a),
       ];
-    // dar odada hayvan daha yakında durur: ekranı biraz daha doldurabilir, ayağı alt kenara yaklaşabilir
-    if (!L.every((p) => p && p[0] > 0.02 && p[0] < 0.98 && p[1] > 0.06 && p[1] < (dar ? 0.96 : 0.93))) return false;
+    // dar odada hayvan daha yakında durur: ekranı biraz daha doldurabilir, ayağı alt kenara yaklaşabilir. En alttaki düğme şeridi (96 px) ayağını örtmez
+    const alt = min(dar ? 0.96 : 0.93, 1 - (dar ? 78 : 96) / max(400, globalThis.innerHeight || 844));
+    if (!L.every((p) => p && p[0] > 0.02 && p[0] < 0.98 && p[1] > 0.06 && p[1] < alt)) return false;
     return abs(L[0][0] - L[1][0]) < (dar ? 0.88 : 0.74) && L[2][1] - L[3][1] < (dar ? 0.46 : 0.4);
   }
   // verilen yerde ekrana ve boş zemine sığan en büyük ölçek; sığmıyorsa en küçüğü (sigdi: 0)
@@ -1684,18 +1747,18 @@ export class Kamera {
     const s =
       innerWidth > innerHeight && innerHeight < 520 && !this.resimde && this.bekT < 7.5
         ? "dik" // yan tutulan telefon yerin ancak ince bir şeridini görür
-        : this.bekT > 7.5 || (this.gozDurum === "yok" && (!this.xr || !this.derVar || this.bekT > 9))
+        : this.bekT > (this.yonIpucu ? 10.5 : 7.5) || (this.gozDurum === "yok" && (!this.xr || !this.derVar || this.bekT > 9))
         ? "dokun"
         : !g
           ? this.bekT > 3.4
             ? "bakiyor" // göz daha yükleniyor ya da telefon yavaş
             : "bak"
-          : g.oran < (this.bekT < 5 ? 0.14 : 0.05)
+          : g.oran < (this.bekT < 5 ? 0.14 : 0.05) && !(this.yonIpucu && this.bekT > 3)
             ? "ara"
-            : this.bekT > 3.8 && this.goruN > 3
+            : (this.bekT > 3.8 || (this.yonIpucu && this.bekT > 3 && g.oran < 0.14)) && this.goruN > 2
               ? "dar"
               : "gez";
-    this.dokunBekle = s === "dokun";
+    this.dokunBekle = s === "dokun" || this.bekT > 7.5; // yanı söylenirken de dokunulabilir
     const yon = s === "dar" ? this.yonIpucu || null : null;
     if ((s === this.bekSoz && yon === this.bekYon) || (this.bekSoz && this.bekT - this.bekSozT < 1.5)) return;
     this.bekSoz = s;
@@ -1865,6 +1928,106 @@ export class Kamera {
     c.yer.x = c.pos.x = q.x;
     c.yer.z = c.pos.z = q.z;
     c.basla(c.gel());
+  }
+  /* -- ekranda kalma: göz kameranın bütün karesini görür, çocuk ise onun ekrana sığan parçasını. Hayvan o parçada gezer; kişi başka yana dönerse arkasından gelir -- */
+  // ekranın nereye baktığı biliniyor mu (AR'da ilk poz gelmeden bilinmez)
+  bakar() {
+    return !this.xr || !!(this.xrV?.projectionMatrix && this.yonX);
+  }
+  // yerde (x, z)'de duran gövde ekranda mı; en: gövdenin eni, boy: yüksekliği, pay: kenardan içeri
+  kadrajda(x, z, en = 0, boy = 0, pay = 0.04, B = null, yuk = 0) {
+    if (!B && !this.bakar()) return undefined;
+    B ||= this.ekranBak();
+    const g = this.goz_,
+      y = (this.canli?.yer?.y ?? this.harita?.zemin ?? 0) + yuk - g.y,
+      dx = x - g.x,
+      dz = z - g.z,
+      u = hypot(dx, dz) || 1,
+      a = ((dz / u) * en) / 2,
+      b = ((-dx / u) * en) / 2,
+      ic = (p) => !!p && p[0] > pay && p[0] < 1 - pay && p[1] > pay && p[1] < 1 - pay;
+    return ic(B.ekran(dx + a, y, dz + b)) && (!en || ic(B.ekran(dx - a, y, dz - b))) && (!boy || ic(B.ekran(dx, y + boy, dz)));
+  }
+  // ekranda görülen boş zeminde hayvana en yakın yer; yürüyerek uzun sürecekse ekranın hemen dışında, yolu açık bir başlangıç (kenar)
+  ekranYeri(c, B) {
+    const H = this.harita,
+      g = this.goz_,
+      d = new T.Vector3(0, 0, -1).applyQuaternion(this.xr ? this.yonX : this.kam.quaternion),
+      bak = atan2(d.x, d.z),
+      R = max(c.iz(), c.en * 0.35),
+      E = c.engeller?.() || [];
+    let iyi = null;
+    for (const [en, boy, pay] of [
+      [c.en, c.S, 0.8],
+      [c.en * 0.55, 0, 0.65],
+    ]) {
+      for (let i = -6; i <= 6; i++)
+        for (let u = max(0.85, 0.6 + c.en * 0.6); u < 3.3; u += 0.2) {
+          const x = g.x + sin(bak + i * 0.1) * u,
+            z = g.z + cos(bak + i * 0.1) * u,
+            p = -hypot(x - c.pos.x, z - c.pos.z) * 0.35 - abs(i) * 0.08 - abs(u - 1.7) * 0.3;
+          if ((iyi && p <= iyi.p) || H.bak(x, z) !== 0 || !this.kadrajda(x, z, en, boy, 0.05, B)) continue;
+          if (E.some((e) => hypot(x - e.x, z - e.z) < e.r + R * 0.6) || !H.acik(x, z, R, pay) || this.yerDenetle(x, z, R * 0.8) !== "zemin") continue;
+          iyi = { p, x, z };
+        }
+      if (iyi) break;
+    }
+    if (!iyi) return null;
+    const u = hypot(iyi.x - c.pos.x, iyi.z - c.pos.z),
+      yol = H.yol(c.pos.x, c.pos.z, iyi.x, iyi.z, c.iz(), E);
+    if (yol.vardi && u < c.hiz0 * 5 + 0.3) return iyi;
+    const s = [cos(bak), -sin(bak)], // ekranın soluna doğru
+      yan = (c.pos.x - iyi.x) * s[0] + (c.pos.z - iyi.z) * s[1] > 0 ? 1 : -1;
+    for (const y of [yan, -yan])
+      for (let k = 0.12; k < 2.4; k += 0.1) {
+        const x = iyi.x + s[0] * y * k,
+          z = iyi.z + s[1] * y * k;
+        if (H.kapali(x, z, c.iz())) break;
+        if (![-0.6, 0, 0.6].some((q) => this.kadrajda(x + s[0] * q * c.en, z + s[1] * q * c.en, 0, 0, -0.02, B))) return { ...iyi, kenar: [x, z] };
+      }
+    return { ...iyi, kenar: yol.vardi && u < 2.5 ? null : 0 };
+  }
+  takip(dt) {
+    const c = this.canli;
+    if (!c?.cagir || this.resimde || this.harita?.zemin == null || c.gor < 1 || c.t < 2 || this.tasin || !this.bakar()) return (this.disT = 0);
+    if ((this.takS = (this.takS || 0) - dt) > 0) return;
+    this.takS = 0.2;
+    const B = this.ekranBak(),
+      gor = this.kadrajda(c.pos.x, c.pos.z, c.kat > 0.2 ? 0 : c.en * 0.4, 0, 0, B, c.kat || 0);
+    if (gor === undefined) return;
+    c.gorunur?.(gor);
+    if (gor) return (this.disT = 0);
+    if ((this.disT += 0.2) > 0.5) this.gozT = min(this.gozT, 0.3); // yeni görülen yer hemen okunsun
+    if (this.disT < 0.8 || this.donHiz > 0.5 || (this.takB || 0) > this.saat || c.mesgul?.(this.disT)) return;
+    const q = this.ekranYeri(c, B);
+    this.takB = this.saat + (q ? 4 : 0.6);
+    if (q) c.cagir(q);
+  }
+  // hayvan ekranda değilken ne yanda olduğu: {x, y: ekranın kenarındaki yer (0..1), a: o yöne açı (0 sağ, artı aşağı)} | null
+  yonIsaret() {
+    const c = this.canli;
+    if (!this.acik || !c || this.resimde || c.gor < 0.9 || !this.bakar()) return null;
+    const g = this.goz_,
+      y = c.yer.y + (c.kat || 0) - g.y,
+      dx = c.pos.x - g.x,
+      dz = c.pos.z - g.z,
+      B = this.ekranBak();
+    for (const [e, h] of [
+      [0, 0],
+      [0, c.S * 0.6],
+      [0.35, 0.3 * c.S],
+      [-0.35, 0.3 * c.S],
+    ]) {
+      const p = B.ekran(dx + sin(c.yon) * e * c.en, y + h, dz + cos(c.yon) * e * c.en);
+      if (p && p[0] > 0 && p[0] < 1 && p[1] > 0 && p[1] < 1) return null;
+    }
+    const v = (this.v3 ||= new T.Vector3()).set(dx, y + c.S * 0.5, dz).applyQuaternion((this.tq2 ||= new T.Quaternion()).copy(this.xr ? this.yonX : this.kam.quaternion).invert()),
+      // arkadaysa yalnız hangi yana dönüleceği söylenir
+      X = v.x,
+      Y = v.z > -0.05 ? 0 : -v.y,
+      n = hypot(X, Y) || 1,
+      k = min(0.5 / max(1e-3, abs(X / n)), 0.5 / max(1e-3, abs(Y / n)));
+    return { x: 0.5 + (X / n) * k, y: 0.5 + (Y / n) * k, a: atan2(Y, X || 1e-6) };
   }
   // yer aranırken görülen zeminde hafif ışıltı
   isilti(dt) {
@@ -2275,8 +2438,9 @@ export class Kamera {
       return;
     }
     this.uyaniyor = true;
+    let a;
     try {
-      const a = await kameraAl();
+      a = await kameraAl();
       // beklerken kapatıldı ya da uygulama yine arkaya alındı: kamera arkada açık kalmaz, dönünce yeniden bağlanır
       if (!this.acik || this.xr || this.resimde || document.hidden) {
         a.getTracks().forEach((t) => t.stop());
@@ -2287,6 +2451,7 @@ export class Kamera {
       await this.video.play()?.catch(() => {});
       this.soz("dondu");
     } catch {
+      if (a && a !== this.akis) a.getTracks().forEach((t) => t.stop());
       this.soz("koptu");
     } finally {
       this.uyaniyor = false;
@@ -2304,7 +2469,7 @@ export class Kamera {
     this.boyla = () => {
       const w = innerWidth,
         h = innerHeight;
-      r.setPixelRatio(min(devicePixelRatio || 1, KALITE[this.kalite].nokta));
+      r.setPixelRatio(this.nokta());
       r.setSize(w, h, false);
       this.kam.aspect = w / h;
       this.kam.fov = this.fovAsil();
@@ -2432,6 +2597,7 @@ export class Kamera {
     ev.onAcik = (a, b, x, z, r) => this.onAcik(a, b, x, z, r);
     ev.yerDenetle = (x, z, r) => this.yerDenetle(x, z, r);
     ev.gorulenYer = (c, x, z) => this.gorulenYer(c, x, z);
+    ev.kadraj = (x, z, en, boy) => (this.resimde || !this.harita ? undefined : this.kadrajda(x, z, en, boy));
     ev.yerSec = (f) => {
       this.yerSec = f;
     };
@@ -2465,7 +2631,7 @@ export class Kamera {
     this.dur = this.bekT = this.araT = 0;
     this.gezi = null;
     this.bekSoz = this.tasin = null;
-    this.denSay = 0;
+    this.denSay = this.disT = this.takB = 0;
   }
   // telefon odadaki yerini unuttu: ölçü baştan başlar, hayvan eşyalarıyla yeniden önümüze gelir
   yenidenKoy() {
@@ -2626,8 +2792,10 @@ export class Kamera {
     if (!G?.ekran || no == null) return undefined;
     const g = G.goz || this.goz_,
       z = G.zemin ?? this.harita?.zemin ?? 0,
-      dx = q.x - g.x,
-      dz = q.z - g.z,
+      // göz eşyanın üstünü görüyorsa (masa, alçak dolap) görüntüdeki üst kenar arkadakidir
+      ar = q.arka && g.y - z > q.y + 0.2 ? q.arka : 0,
+      dx = q.x - ar * sin(q.yon) - g.x,
+      dz = q.z - ar * cos(q.yon) - g.z,
       p = G.ekran(dx, z + q.y - g.y, dz);
     if (!p || p[0] < 0.06 || p[0] > 0.94 || p[1] < 0.05 || p[1] > 0.95) return undefined;
     const v = ustKenar(G, no, p[0], p[1]);
@@ -2723,6 +2891,8 @@ export class Kamera {
     const pay = c.en * 0.5 + 0.06,
       HR = this.resimde ? null : this.harita,
       r = c.iz(),
+      B = !c.ucus && HR && this.bakar() ? this.ekranBak() : null,
+      ic = B && this.kadrajda(c.pos.x, c.pos.z, 0, 0, 0.02, B),
       git = (y) => {
         if (!HR) return ist;
         let b = 0;
@@ -2730,6 +2900,7 @@ export class Kamera {
           const x = c.pos.x + sin(y) * u,
             z = c.pos.z + cos(y) * u;
           if (HR.kapali(x, z, r) || (HR.bak(x, z) === 0.5 && HR.karanlik(x, z))) break;
+          if (ic && !this.kadrajda(x, z, c.en * 0.4, 0, 0.02, B)) break; // çocuğun gördüğü yerde kalır
           b = u;
         }
         return b;
@@ -2879,6 +3050,7 @@ export class Kamera {
       this.duvardan(this.canli, dt);
       this.canli.yurut(dt);
       this.tasi(this.canli, dt);
+      this.takip(dt);
       this.isik.izle(this.canli);
     }
     if (!this.derVar || !this.xr) this.ortGor();
@@ -3220,6 +3392,10 @@ export class Kamera {
     const isin = (u, v) => this.isin2(u, v),
       g = this.goz_;
     if (gor) this.isikGor(px, W, H);
+    if (gor && (this.keskT = (this.keskT ?? 1) - 1) < 0) {
+      this.keskT = this.canli ? 9 : 1;
+      this.keskinOlc();
+    }
     if (gor) {
       this.gorT = 0.3;
       const iyi = (s) => {
@@ -3280,8 +3456,9 @@ export class Kamera {
           m && ((u, v) => m.K[Math.floor(v * m.h) * m.w + Math.floor(u * m.w)]),
         );
       o.an = this.saat;
-      if (r && hypot(r.x - o.x, r.z - o.z) < 0.5) {
+      if (r && (r.yerBul || hypot(r.x - o.x, r.z - o.z) < 0.5)) {
         ((o.x = r.x), (o.z = r.z));
+        if (r.yerBul) this.bulAn = this.saat; // yeri yeniden bulundu: hayvan yerine sıçramadan, süzülerek döner
         if (s) {
           // yürüyüş dönüş sanılmasın: duruşun bütünü yerdeki köşelerden düzeltilir
           e.setFromQuaternion(q.set(...r.q), "YXZ");
@@ -3298,8 +3475,9 @@ export class Kamera {
     if (!o) return;
     const V = this.izci.hiz || [0, 0],
       t = min(0.15, this.saat - o.an);
-    p.x = yakla(p.x, o.x + V[0] * t, 18, dt);
-    p.z = yakla(p.z, o.z + V[1] * t, 18, dt);
+    const k = this.saat - this.bulAn < 0.7 ? 6 : 18;
+    p.x = yakla(p.x, o.x + V[0] * t, k, dt);
+    p.z = yakla(p.z, o.z + V[1] * t, k, dt);
     this.kam.updateMatrixWorld();
     this.goz_.copy(p);
   }
@@ -3316,6 +3494,14 @@ export class Kamera {
       P = [0, 0, 0]; // parlak yerlerin rengi: beyaz duvar, perde, lamba ışığın rengini gösterir
     let tepe = 0,
       ust = 0;
+    // görüntünün en koyu yüzde ikisi: gerçek siyah değildir, çoğu odada biraz da renklidir
+    const KR = [],
+      kara = [0, 0, 0];
+    for (let i = 0; i < W * H; i += 5) KR.push(i);
+    const kl = (i) => px[i * 4] + 2 * px[i * 4 + 1] + px[i * 4 + 2];
+    KR.sort((a, b) => kl(a) - kl(b));
+    const kn = max(4, Math.round(KR.length * 0.02));
+    for (let j = 0; j < kn; j++) for (let c = 0; c < 3; c++) kara[c] += px[KR[j] * 4 + c] / kn / 255;
     for (let y = 1; y < H; y += 3)
       for (let x = 1; x < W; x += 3) {
         const i = (y * W + x) * 4,
@@ -3383,7 +3569,7 @@ export class Kamera {
         0.95 - 0.2 * guv * (1 - min(1, (ust / (tepe + 1e-4)) * 2)),
         0.16 * (1 - guv) + (d.z / u) * yat,
       ).normalize(),
-      { zem, sert: 0.2 + 0.7 * guv, parlak: P },
+      { zem, sert: 0.2 + 0.7 * guv, parlak: P, kara },
     );
   }
   // WebXR ışık ölçümü: gücü, rengi ve yönü telefon verir
@@ -3465,6 +3651,12 @@ export class Kamera {
         const e = H.enYakin(x, z, r2, u ? 0.9 : 1.8);
         if (!e) continue;
         const d = hypot(e.x - x, e.z - z);
+        // yalnız burnu ya da kuyruğu eşyaya yakınsa kişinin dibine itilmez: orada tepeden yalnız sırtı görünür
+        if (u && this.goz_) {
+          const dx = c.pos.x - this.goz_.x,
+            dz = c.pos.z - this.goz_.z;
+          if (hypot(dx, dz) < 0.75 + c.en * 0.6 && dx * (e.x - x) + dz * (e.z - z) < 0) continue;
+        }
         if (d > en) ((en = d), (this.cik = { x: c.pos.x + e.x - x, z: c.pos.z + e.z - z }));
       }
     }
@@ -3640,7 +3832,8 @@ export class Kamera {
       return;
     }
     let t = U.der.value;
-    if (t.image.width !== d.width || t.image.height !== d.height) {
+    U.derG.value = 1;
+    if (t.image.width !== d.width || t.image.height !== d.height || t.format !== T.RGFormat) {
       t.dispose();
       t = U.der.value = new T.DataTexture(new Uint8Array(d.width * d.height * 2), d.width, d.height, T.RGFormat);
       t.minFilter = t.magFilter = T.NearestFilter;
@@ -3668,6 +3861,7 @@ export class Kamera {
       U = this.oda,
       B = U.derB.value;
     B.z = 0;
+    U.derG.value = 1;
     if (!g || !this.canli || this.resimde || this.saat - g.an > 30) return;
     // eşyanın üstüne konan ya da ona uçan kuşun önünde bir şey yoktur; arkadaki dolap onu silmesin
     if (this.canli.tunekte?.tur || (this.canli.ucuyor && this.canli.konQ?.tur)) return;
@@ -3691,17 +3885,28 @@ export class Kamera {
     kareden(K, U.derM.value);
     a.set(0, 0, -1).applyQuaternion(q);
     let O = this.ort;
-    if (!O || O.g !== g || O.f.dot(a) < 0.998) {
+    if (!O || O.g !== g) O = this.ort = { g, eski: O?.g, eski2: O?.eski, an: this.saat, f: null };
+    // yeni bakışın kenarı eskisinden biraz başkadır: birinden öbürüne üçte bir saniyede geçilir, kenar titremez
+    const gec = O.eski ? min(1, (this.saat - O.an) / 0.35) : 1;
+    U.derG.value = gec;
+    if (!O.f || O.f.dot(a) < 0.998) {
       let t = U.der.value;
-      if (t.image.width !== g.w || t.image.height !== g.h) {
+      if (t.image.width !== g.w || t.image.height !== g.h || t.format !== T.RGBAFormat) {
         t.dispose();
-        t = U.der.value = new T.DataTexture(new Uint8Array(g.w * g.h * 2), g.w, g.h, T.RGFormat);
+        t = U.der.value = new T.DataTexture(new Uint8Array(g.w * g.h * 4), g.w, g.h, T.RGBAFormat);
         t.minFilter = t.magFilter = T.NearestFilter;
-        t.unpackAlignment = 1;
       }
-      if (!O || O.g !== g) O = this.ort = { g, eski: O?.g, f: a.clone() };
-      O.f.copy(a);
-      ortDerin(g, O.eski, a, new Uint16Array(t.image.data.buffer));
+      O.f = (O.f || new T.Vector3()).copy(a);
+      const P = new Uint16Array(t.image.data.buffer),
+        Y = ortDerin(g, O.eski, a, new Uint16Array(g.w * g.h)),
+        E = gec < 1 && ortDerin(O.eski, O.eski2, a, new Uint16Array(O.eski.w * O.eski.h));
+      for (let i = 0; i < Y.length; i++) {
+        P[2 * i] = P[2 * i + 1] = Y[i];
+        if (!E) continue;
+        const d = g.isin(((i % g.w) + 0.5) / g.w, (Math.floor(i / g.w) + 0.5) / g.h),
+          p = O.eski.ekran(d.x, d.y, d.z);
+        if (p && p[0] >= 0 && p[1] >= 0 && p[0] < 1 && p[1] < 1) P[2 * i + 1] = E[Math.floor(p[1] * O.eski.h) * O.eski.w + Math.floor(p[0] * O.eski.w)];
+      }
       t.needsUpdate = true;
     }
     const e = this.r.xr?.getCamera?.()?.cameras?.[0]?.viewport,
@@ -3731,7 +3936,7 @@ export class Kamera {
       // algılayıcı yok: eğim gözden, dönüş görüntüdeki kaymadan
       const s = (this.sanal ||= { x: -24 * D, y: 0, z: 0, kx: -24 * D, ky: 0, kz: 0 }),
         h = (this.sq ||= new T.Quaternion()).setFromEuler((this.se ||= new T.Euler()).set(s.x, s.y, s.z, "YXZ"));
-      q.slerp(h, this.resimde || !this.goruN ? 1 : min(1, dt * 14));
+      q.slerp(h, this.resimde || !this.goruN ? 1 : min(1, dt * (this.saat - this.bulAn < 0.7 ? 6 : 14)));
     }
     this.kam.updateMatrixWorld();
     this.goz_.copy(this.kam.position);
