@@ -166,13 +166,14 @@ export async function odaciAc({ sure = 45000, ilerle } = {}) {
     return { yok: String(e?.message || e) };
   }
   let cevap = null,
-    uzat = null;
+    uzat = null,
+    gec = 0; // süresi dolmuş ama işçide hâlâ süren sorular: sırayla gelen geç cevapları atılır, yoksa bir önceki karenin etiketi yeni karenin sanılır
   const sor = (m, ek, t) =>
       new Promise((r) => {
         let z = 0;
         (uzat = () => {
           clearTimeout(z);
-          z = setTimeout(() => cevap?.({ yok: "süre" }), t);
+          z = setTimeout(() => (gec++, cevap?.({ yok: "süre" })), t);
         })();
         cevap = (o) => {
           clearTimeout(z);
@@ -187,7 +188,7 @@ export async function odaciAc({ sure = 45000, ilerle } = {}) {
       URL.revokeObjectURL(adres);
     };
   w.onmessage = (e) => {
-    if (e.data.yol == null) return cevap?.(e.data);
+    if (e.data.yol == null) return gec ? void gec-- : cevap?.(e.data);
     uzat?.();
     ilerle?.(e.data.yol);
   };
@@ -204,11 +205,12 @@ export async function odaciAc({ sure = 45000, ilerle } = {}) {
     ms: 0,
     kapat,
     async bak(kare) {
-      const s = await sor({ kare }, kare.data ? [kare.data.buffer] : [kare], 9000);
+      const s = await sor({ kare }, kare.data ? [kare.data.buffer] : [kare], 20000); // ilk kare (wasm derlenirken) yavaş telefonda 10 saniyeyi geçebilir
       if (!s?.R) {
         o.hata = s?.yok;
         return null;
       }
+      o.hata = null;
       o.ms = o.ms ? o.ms * 0.7 + s.ms * 0.3 : s.ms;
       return s.R;
     },

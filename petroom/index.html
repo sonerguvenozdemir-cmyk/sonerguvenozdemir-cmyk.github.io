@@ -18,23 +18,23 @@
           "./civciv.js": "./civciv.js?s=6fb71bc1",
           "./dinamik.js": "./dinamik.js?s=557b97fd",
           "./esya.js": "./esya.js?s=fd6d0c72",
-          "./evcil.js": "./evcil.js?s=08ec5706",
+          "./evcil.js": "./evcil.js?s=36882e05",
           "./gorunum.js": "./gorunum.js?s=df416b7f",
-          "./harita.js": "./harita.js?s=6bafff82",
-          "./hayvan.js": "./hayvan.js?s=85491825",
+          "./harita.js": "./harita.js?s=ac25ec79",
+          "./hayvan.js": "./hayvan.js?s=b1a8b926",
           "./huner.js": "./huner.js?s=bd6cdfb0",
           "./isci.js": "./isci.js?s=6ef9b48e",
-          "./kamera3.js": "./kamera3.js?s=df04f36e",
+          "./kamera3.js": "./kamera3.js?s=1d011d4c",
           "./kucuk.js": "./kucuk.js?s=9445b639",
           "./kumes.js": "./kumes.js?s=f4733f9f",
           "./kus.js": "./kus.js?s=9a8b8dce",
-          "./nesne.js": "./nesne.js?s=c8b9f2d6",
-          "./oda.js": "./oda.js?s=01925be0",
+          "./nesne.js": "./nesne.js?s=12dba7a7",
+          "./oda.js": "./oda.js?s=56279953",
           "./paylas.js": "./paylas.js?s=f588b8b7",
           "./sepet.js": "./sepet.js?s=7e3f4a16",
           "./taniyici.js": "./taniyici.js?s=c8bf8948",
           "./yasam.js": "./yasam.js?s=c5503923",
-          "./yuksek.js": "./yuksek.js?s=592f7d3f"
+          "./yuksek.js": "./yuksek.js?s=e4ad3660"
         }
       }
     </script>
@@ -1533,6 +1533,7 @@
       </button>
       <div>
         <h2>Büyükler için</h2>
+        <p id="tani" hidden></p>
         <p>
           Buradaki 13 hayvan gerçek üç boyutlu modeldir: gövdeleri her yandan modellenmiş, içlerinde iskelet vardır. Yürürken bacakları eklemlerinden
           bükülür, basan ayak yerde kalır. Modelleri sanatçılar yapıp serbest kullanıma açtı; bu sayfa için hafifletildi, yürüyüş ve hareketler burada
@@ -1676,6 +1677,7 @@
         document.addEventListener("visibilitychange", () => {
           if (document.hidden) {
             sustur();
+            if (kamera?.aciliyor) return; // izin penceresi ya da ARCore kurulumu: oda kapanmaz, dönünce sürer
             // oda açık kalır, kamera kapanır; dönünce hayvan bıraktığınız yerdedir. ölçen kamera arkada yaşayamaz: dönünce tek dokunuşla açılır
             if (buOda && !oda.hidden && kamera?.acik && !kamera.xr) {
               buOda.can.ilerle(Date.now(), false);
@@ -1696,7 +1698,7 @@
             if (!oda.hidden) return;
             ortuAc();
             bulundu(o);
-          }
+          } else if (!oda.hidden && kamera?.acik && !kamera.xr) kamera.uyan(); // izin beklenirken arkaya gidilmişti
         });
         addEventListener("pagehide", () => {
           if (buOda) kaydet();
@@ -3905,11 +3907,17 @@
             }
           kunye.hidden = false;
           kunye.scrollTop = 0;
+          // son kamera denemesinin kısa teşhisi: bir sorun olursa bize bu satır okunur
+          let t = null;
+          try {
+            t = JSON.parse(localStorage.getItem("petroomTani"));
+          } catch {}
+          if (!t && kamera?.taniSoz) t = { an: Date.now(), soz: kamera.taniSoz }; // gizli sekmede saklama kapalı olabilir
+          $("tani").textContent = `Durum (sürüm e8a748): ${t?.soz ? `${new Date(t.an).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })} · ${t.soz}` : "kamera bu telefonda daha açılmadı"}`;
+          $("tani").hidden = false;
           kamYukle()
             .then(() => {
               $("olcer").textContent = xrVar ? "Bu telefon odayı ölçebiliyor." : "Bu telefon odayı ölçemiyor, zemini görüntüden buluyor.";
-              const g = kamModul && window.petroomGoz;
-              if (g) $("olcer").textContent += g.durum === "acik" ? ` Göz açık, ${g.ms} ms.` : ` Göz ${g.durum === "yok" ? "açılamadı: " + g.neden : "yükleniyor"}.`;
             })
             .catch(() => {});
         }

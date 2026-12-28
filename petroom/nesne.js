@@ -329,7 +329,8 @@ export function esyaBul({ S: S0, G, w, h, kutu }) {
    goru: {S, G, w, h, R (renk, 3 x w x h)}; asıl zeminden belirgin başka renkte olan, üstünde duvar ya da eşya dibi görülmeyen
    (arkası yine zemin) ve ekranın altından taşan ya da altında başka şey duran "zemin" parçası şüphelidir: S 0, G 190 yazılır (hafızada zemin oyunu dengelesin), oraya konmaz.
    güneş vuran yer (daha açık, rengi aynı) ve asıl zeminin ortasındaki kilim şüpheli sayılmaz; dönüş: şüpheli nokta sayısı */
-export function supheli({ S, G, R, w, h }) {
+export function supheli(goru) {
+  const { S, G, R, w, h } = goru;
   if (!R) return 0;
   const n = w * h,
     P = new Int16Array(n).fill(-1),
@@ -400,6 +401,7 @@ export function supheli({ S, G, R, w, h }) {
   const puan = (a) => a.ust * a.N.length ** 0.5,
     asil = B.reduce((m, a) => (puan(a) > puan(m) ? a : m)),
     Q = new Uint8Array(n);
+  goru.yerR = asil.m; // asıl zeminin rengi
   for (const a of B) {
     if (a === asil) continue;
     const [d, r, f] = fark(a.m, 0, asil.m, 0);
@@ -421,6 +423,126 @@ export function supheli({ S, G, R, w, h }) {
     for (const i of E) ((Q[i] = 1), say++);
   }
   for (let i = 0; i < n; i++) if (Q[i]) ((S[i] = 0), (G[i] = 190));
+  return say;
+}
+/* cam ya da parlak masa: göz yalnız kenarını, ayağını, örtüsünü masa görür, camından görünen halıyı zemin sanır.
+   Birbirine yakın masa parçaları (ve onlara değen küçük örtü, belirsiz yama) bir gövdedir; dış çevresinin içinde kalan "zemin" masanın üstü ya da altıdır, oraya konmaz.
+   Çevresi çoğunlukla boş çıkan (dağınık iki üç yama) gövdeye güvenilmez; dönüş: ayıklanan nokta sayısı.
+   goru.A: ayıklanan noktalar 1 (harita bunları uzun hatırlar: göz bir sonraki bakışta masayı görmeyebilir) */
+export function masaAlti(goru) {
+  const { S, G, R, yerR, w, h } = goru,
+    n = w * h,
+    Y = [],
+    A = (goru.A = new Uint8Array(n)),
+    K = new Uint8Array(n);
+  let say = 0;
+  // masaya katılabilecek küçük yamalar: örtü (yatak, koltuk sanılır), belirsiz yer
+  const T = new Uint8Array(n); // 1 masa, 2 küçük yama
+  for (let i = 0; i < n; i++) {
+    if (S[i] === 6) T[i] = 1;
+    if (K[i] || (S[i] !== 0 && S[i] !== 4)) continue;
+    const N = [i];
+    K[i] = 1;
+    for (let q = 0; q < N.length; q++) {
+      const j = N[q],
+        x = j % w;
+      for (const k of [x ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w < n ? j + w : -1]) if (k >= 0 && !K[k] && S[k] === S[i]) ((K[k] = 1), N.push(k));
+    }
+    if (N.length < n * 0.05) for (const j of N) T[j] = 2;
+    if (N.length < n * 0.05 && N.length > n * 0.004) Y.push(N);
+  }
+  // zemin sanılan ama rengi (parlaklığı değil) asıl zeminden ayrı parçalar
+  const O = [],
+    Q = new Uint8Array(n),
+    deger = (L, B) => L.some((j) => { // iki nokta ötesine kadar değiyor mu
+      const x = j % w;
+      return (x > 1 && B[j - 2]) || (x < w - 2 && B[j + 2]) || (x && B[j - 1]) || (x < w - 1 && B[j + 1]) || B[j - w] || B[j + w] || B[j - 2 * w] || B[j + 2 * w];
+    }),
+    yakin = (L, y) => {
+      const B = new Uint8Array(n);
+      for (const j of y) B[j] = 1;
+      return deger(L, B);
+    };
+  if (R && yerR) {
+    for (let i = 0; i < n; i++) {
+      if (S[i] !== 1) continue;
+      const c = [0, 1, 2].map((q) => R[i * 3 + q] - yerR[q]),
+        o = (c[0] + c[1] + c[2]) / 3;
+      Q[i] = +(hypot(c[0] - o, c[1] - o, c[2] - o) > 16);
+    }
+    for (let i = 0; i < n; i++) {
+      if (Q[i] !== 1) continue;
+      const N = [i];
+      Q[i] = 2;
+      for (let q = 0; q < N.length; q++) {
+        const j = N[q],
+          x = j % w;
+        for (const k of [x ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w < n ? j + w : -1]) if (k >= 0 && Q[k] === 1) ((Q[k] = 2), N.push(k));
+      }
+      if (N.length > n * 0.004 && N.length < n * 0.06) O.push(N);
+    }
+  }
+  K.fill(0);
+  for (let i = 0; i < n; i++) {
+    if (T[i] !== 1 || K[i]) continue;
+    // en çok üç nokta ötedeki masa parçası, bitişik (bir nokta boşluk) küçük yama aynı gövdedendir
+    const N = [i],
+      U = [];
+    K[i] = 1;
+    let masa = 0;
+    for (let q = 0; q < N.length; q++) {
+      const j = N[q],
+        x = j % w,
+        y = (j / w) | 0,
+        r = T[j] === 1 ? 3 : 1;
+      if (T[j] === 1) masa++;
+      for (let b = max(0, y - r); b <= min(h - 1, y + r); b++)
+        for (let a = max(0, x - r); a <= min(w - 1, x + r); a++) {
+          const k = b * w + a;
+          if (T[k] && !K[k] && (T[k] === 1 || hypot(a - x, b - y) < 2.3)) ((K[k] = 1), N.push(k));
+        }
+    }
+    if (masa < n * 0.006) continue;
+    // masanın üstündeki uzun örtünün ortası zemin sanılabilir: asıl zeminden başka renkteki dar şerit öbür uçtaki yamaya varıyorsa ikisi de bu masanındır
+    for (const L of O) {
+      if (!deger(L, K)) continue;
+      const M = Y.filter((y) => !K[y[0]] && yakin(L, y));
+      if (M.length) for (const y of [L, ...M]) for (const j of y) ((K[j] = 1), N.push(j));
+    }
+    // dış çevre: satır satır en sol ve en sağ noktalardan
+    for (const j of N) U.push([j % w, (j / w) | 0]);
+    U.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const D = [];
+    for (const L of [U, U.slice().reverse()]) {
+      const d = [];
+      for (const p of L) {
+        while (d.length > 1 && (d.at(-1)[0] - d.at(-2)[0]) * (p[1] - d.at(-2)[1]) - (d.at(-1)[1] - d.at(-2)[1]) * (p[0] - d.at(-2)[0]) <= 0) d.pop();
+        d.push(p);
+      }
+      D.push(...d.slice(0, -1));
+    }
+    if (D.length < 3) continue;
+    const doldur = () => {
+      let t = 0;
+      const B = [];
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          if (!D.every((p, a) => ((q) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]) >= 0)(D[(a + 1) % D.length]))) continue;
+          t++;
+          if (S[y * w + x] === 1) B.push(y * w + x);
+        }
+      return [B, t];
+    };
+    let [B, t] = doldur();
+    if (B.length > t * 0.75) continue;
+    // büyük bölümü zemin sanılan masa camdır, görülmeyen arka köşesi de vardır: çevresinin üst yarısı dışa biraz genişler (ayaklarının önü açık kalır)
+    if (B.length > t * 0.4 && t > n * 0.05) {
+      const m = [0, 1].map((q) => D.reduce((a, p) => a + p[q], 0) / D.length);
+      for (const [a, p] of D.entries()) if (p[1] < m[1]) D[a] = p.map((v, q) => m[q] + (v - m[q]) * 1.25);
+      [B] = doldur();
+    }
+    for (const j of B) ((S[j] = 0), (G[j] = 190), (A[j] = 1), say++);
+  }
   return say;
 }
 // düz asıl zeminin önünde, ekranın altından taşan karışık desenli öbek (desenli yatak örtüsü): kilim de olabilir ama emin olunamaz, oraya konmaz
@@ -1079,10 +1201,11 @@ export async function taniyiciAc({ sure = 60000 } = {}) {
     if (adres) URL.revokeObjectURL(adres);
     return null;
   }
-  let cevap = null;
+  let cevap = null,
+    gec = 0; // geç kalan cevap bir sonraki karenin sanılmaz
   const sor = (m, ek, t) =>
       new Promise((r) => {
-        const z = setTimeout(() => r(null), t);
+        const z = setTimeout(() => (gec++, (cevap = null), r(null)), t);
         cevap = (o) => {
           clearTimeout(z);
           cevap = null;
@@ -1095,7 +1218,7 @@ export async function taniyiciAc({ sure = 60000 } = {}) {
       w.terminate();
       URL.revokeObjectURL(adres);
     };
-  w.onmessage = (e) => cevap?.(e.data);
+  w.onmessage = (e) => (gec ? void gec-- : cevap?.(e.data));
   w.onerror = (e) => {
     e.preventDefault?.();
     cevap?.(null);

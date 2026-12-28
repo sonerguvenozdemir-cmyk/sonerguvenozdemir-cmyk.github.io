@@ -283,8 +283,12 @@ export const kartalSinif = (Evcil) =>
       }
       // az önce ekranda görülen yer, görünmeyenden önce gelir: kuş gözden kaybolmaz
       const g = (q) => (q.olcu || this.t - (this.kenarL?.find((k) => k.tur === q.tur && hypot(k.x - q.x, k.z - q.z) < 0.5)?.t ?? -99) < 4 ? 0 : 1);
-      L.forEach((q) => (q.gizli = g(q)));
-      L.sort((a, b) => a.gizli - b.gizli);
+      // telefon belirgin yukarı kaldırılmadan bütünü görünmeyecek yer (yüksek duvar televizyonu) en sona kalır
+      L.forEach((q) => {
+        q.gizli = g(q);
+        q.tasar = this.tunekte && this.ayni(q, this.tunekte) ? 0 : (this.cevre.ustTasma?.(q.x, q.z, q.y + 0.52 * this.olc) ?? 0) > 5 ? 1 : 0;
+      });
+      L.sort((a, b) => a.gizli - b.gizli || a.tasar - b.tasar);
       return (this.yL = L);
     }
     // tanınan eşyanın üst kenarı görüntüde bulunduysa pençeler oraya oturur; bulunamadıysa oraya konulmaz
@@ -316,6 +320,8 @@ export const kartalSinif = (Evcil) =>
       if (this.tunekte && !this.tunekte.esya) return;
       const q = this.gercekYer();
       if (!q || q.gizli || this.t < (this.inT ?? -1)) return;
+      // ekrandan taşacak yere hemen uçmaz: bu arada daha alçak bir eşya görülebilir
+      if (q.tasar && (this.tasT = (this.tasT || 0) + 0.4) < 5) return;
       const s = this;
       this.basla(
         (function* () {
@@ -598,7 +604,7 @@ export const kartalSinif = (Evcil) =>
         if (q.yer && this.gelis && g > 0.5 && kal > 1 && (yT -= dt) < 0) {
           yT = 0.25;
           const y = this.gercekYer();
-          if (y && !y.gizli) yeni = y;
+          if (y && !y.gizli && !y.tasar) yeni = y;
         }
         return !!yeni || s >= L - 1e-4 || g > 14;
       };

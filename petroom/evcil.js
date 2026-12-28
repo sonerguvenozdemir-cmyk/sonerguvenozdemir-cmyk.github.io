@@ -34,7 +34,7 @@ const bosalt = (k) =>
 // zemini görülene kadar bekleyebilen eşyalar (top hayvanın yanına düşer, daldaki meyve ile sepeti hüner getirir)
 const BEKLER = new Set(["kap", "su", "yatak", "yuva", "havuz", "basamak", "tunel", "cicek", "kutuk"]);
 // odadaki gerçek eşyayla ilgilenenler (mobilyaIlgi)
-const MERAKLI = new Set(["kopek", "keci", "geyik", "tavsan", "penguen", "tavuk"]);
+const MERAKLI = new Set(["kopek", "keci", "geyik", "koyun", "at", "inek", "tavsan", "penguen", "tavuk"]);
 const KEYIFLI = {
   kopek: ["kuyruk", "sevincZip"],
   inek: ["basSalla", "kuyruk"],
@@ -627,7 +627,11 @@ export class Evcil extends Canli {
       if (hemen) {
         e.p.x = e.kok.position.x = q[0];
         e.p.z = e.kok.position.z = q[1];
-      } else e.git = q;
+      } else {
+        e.git = q;
+        // uzağa taşınan eşya yerde kaymaz (hayvanın ayaklarının arasından geçiyordu): küçülüp yeni yerinde açılır
+        if (!e.elle && hypot(q[0] - e.p.x, q[1] - e.p.z) > 0.25) e.sekT = 1;
+      }
     }
   }
   // göz her bakışında eşyanın yerini yeniden sınar: iki kez üst üste mobilyada çıkan eşya kalkar, görülen boş zeminde yeniden belirir
@@ -2021,7 +2025,7 @@ export class Evcil extends Canli {
     }
     return L.sort((a, b) => a.c - b.c)[0] || null;
   }
-  // köpek koltuğu koklar ya da önüne uzanır; tavşan masanın kenarına sokulur; keçi, geyik bitkiyi koklar; penguen, tavuk köşeden bakar. yer yoksa false
+  // köpek koltuğu koklar ya da önüne uzanır; tavşan masanın kenarına sokulur; keçi, geyik, koyun, at, inek yakındaki bitkiyi, yoksa eşyayı koklar; penguen, tavuk köşeden bakar. yer yoksa false
   *mobilyaIlgi() {
     const id = this.id,
       en = this.gen * 0.5,
@@ -2032,20 +2036,44 @@ export class Evcil extends Canli {
         if (son != null) yield* this.don(son, 1.2);
         return true;
       }.bind(this);
-    if (id === "kopek" || id === "keci" || id === "geyik") {
-      const uzan = id === "kopek" && ihtimal(0.5),
-        y = this.mobilyaYeri(id === "kopek" ? ["couch", "bed", "chair", ...(uzan ? [] : ["dining table", "cabinet"])] : ["potted plant"], uzan ? en + 0.1 : agiz, uzan ? this.en * 0.42 : max(en, 0.07));
+    if (!["tavsan", "penguen", "tavuk"].includes(id)) {
+      const kop = id === "kopek";
+      let uzan = kop && ihtimal(0.65);
+      const yer = (adlar) => this.mobilyaYeri(adlar, uzan ? en + 0.1 : agiz, uzan ? this.en * 0.42 : max(en, 0.07));
+      let y = kop ? null : yer(["potted plant"]);
+      if (!y && !kop) {
+        // bitki uzakta ya da önü kapalıysa ona dönüp bakar
+        const b = (this.cevre.mobilya?.() || []).find((q) => q.ad === "potted plant" && hypot(q.x - this.pos.x, q.z - this.pos.z) < 4);
+        if (b && (id === "keci" || id === "geyik")) {
+          yield* this.don(atan2(b.x - this.pos.x, b.z - this.pos.z), 1.2);
+          yield* this.oyna("bak", 2.2);
+        }
+      }
+      if (uzan && !(y = yer(["couch", "bed", "chair"]))) uzan = false; // boyunca sığmıyorsa yalnız koklar
+      y ||= yer(["couch", "bed", "chair", "dining table", "cabinet"]);
       if (!y) return false;
       if (uzan) {
         // eşyanın önüne, boyunca uzanır; başı çocuğa yakın yana
         const b = this.bakis(),
           d = [y.yuz + PI / 2, y.yuz - PI / 2].sort((p, q) => abs(sar(p - b)) - abs(sar(q - b)))[0];
         if (!(yield* git(y, d))) return true;
-        yield* KENDI.uzan(this);
+        // döndüğü gibi, eşyanın boyunca yatar: çenesi patilerinde, arada çocuğa bakar
+        this.h3.yatis = 1;
+        yield () => this.h3.yatS > 0.99;
+        yield* this.oyna("cenePati", zar(6, 9));
+        this.bak3();
+        yield* this.oyna("kulak", 2.4);
+        this.h3.bakY = 0;
+        yield* this.kalk();
       } else {
         if (!(yield* git(y, y.yuz))) return true;
-        yield* this.oyna(id === "kopek" ? "kokla" : "bak", id === "kopek" ? 3 : 2.2);
-        if (id === "kopek") yield* this.oyna("kuyruk", 1.6);
+        yield* this.oyna("kokla", 3);
+        // sırtı çocuğa dönük kalmaz: döner, ona bakar
+        yield* this.don(this.yandan(0.6), 1.1);
+        this.bak3();
+        if (kop) yield* this.oyna("kuyruk", 1.6);
+        else yield* this.bekle(1.4);
+        this.h3.bakY = 0;
       }
     } else if (id === "tavsan") {
       const y = this.mobilyaYeri(["dining table", "cabinet", "couch", "chair"], en + 0.06, this.en * 0.42);
@@ -2818,6 +2846,12 @@ export class Evcil extends Canli {
             delete this.esyalar[ad];
           }
           continue;
+        }
+        if (e.sekT && (e.sekT = e.git && !e.tutuk ? 1 : 0)) {
+          e.b0 = max(0.05, (e.b0 ?? 1) - dt * 3.2);
+          e.kok.scale.setScalar(max(0.01, e.b0 * (e.o ?? 1)));
+          if (e.b0 > 0.06) continue;
+          e.sekT = 0;
         }
         if (e.git) {
           const x = e.git[0] - e.p.x,

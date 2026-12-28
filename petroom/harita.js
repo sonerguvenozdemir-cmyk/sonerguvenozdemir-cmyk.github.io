@@ -33,7 +33,7 @@ export class Harita {
   hucre(x, z) {
     const k = this.k(x, z);
     let h = this.H.get(k);
-    if (!h) this.H.set(k, (h = { b: 0, e: 0, y: 0, t: 0, z: 0, d: 0, p: 0, o: 0, zem: false }));
+    if (!h) this.H.set(k, (h = { b: 0, e: 0, y: 0, t: 0, z: 0, d: 0, p: 0, m: 0, o: 0, zem: false }));
     return h;
   }
   /* -- zemin: görülen yatay yüzeylerin en alttaki güçlü kümesi -- */
@@ -276,10 +276,16 @@ export class Harita {
     c.z *= f;
     c.d *= f;
     c.p *= f;
+    c.m *= f;
     if (ne === 1) {
       c.z = min(9, c.z + 1.25 * a);
       c.p = max(0, c.p - 0.8 * a);
+      c.m = max(0, c.m - 0.3 * a);
     } else if (ne === 2) c.d = min(9, c.d + 1.25 * a);
+    else if (ne === 4) {
+      c.d = min(9, c.d + 2.5 * a);
+      c.m = min(3, c.m + 1.5 * a);
+    }
     else {
       c.p = min(10, c.p + 2.2 * a);
       c.y = max(c.y * 0.98, y);
@@ -363,12 +369,16 @@ export class Harita {
     if (!c) return 0.5;
     return this.neC(c, alt);
   }
+  // cam masanın üstü mü: göz bir kez masanın çevresi içinde gördüyse birkaç "zemin" bakışı bunu silmez
+  masada(x, z) {
+    return (this.H.get(this.k(x, z))?.m || 0) > 0.6;
+  }
   // hücrenin hâli: ölçülen noktalar (b, e) ile gözün hafızası (z, p) birlikte
   neC(c, alt = 0) {
     const e = c.e + c.p,
       b = c.b + c.z;
     if (e >= 3 && e > b * 0.6 && c.y > alt) return 1;
-    return b >= 1.5 && (c.zem || c.b >= 1.5) ? 0 : 0.5;
+    return b >= 1.5 && ((c.zem && !(c.m > 0.6)) || c.b >= 1.5) ? 0 : 0.5;
   }
   // yarıçapı r olan ayak izi buraya sığar mı
   kapali(x, z, r, alt = 0) {
@@ -677,15 +687,17 @@ export function zeminSer(g, harita, isin, goz, an) {
   }
 }
 // karenin yalnız alt parçasına (y0'dan aşağı) yakından bakılmış etiketleri bütün kareye yayar
-export function kesitAc({ S, G, w, h }, y0) {
+export function kesitAc({ S, G, A, w, h }, y0) {
   const s = new Uint8Array(w * h),
+    m = A && new Uint8Array(w * h),
     g = new Uint8Array(w * h);
   for (let y = Math.ceil(y0 * h); y < h; y++) {
     const i = min(h - 1, floor((((y + 0.5) / h - y0) / (1 - y0)) * h)) * w;
     s.set(S.subarray(i, i + w), y * w);
     g.set(G.subarray(i, i + w), y * w);
+    m?.set(A.subarray(i, i + w), y * w);
   }
-  return { S: s, G: g, w, h, y0 };
+  return { S: s, G: g, A: m, w, h, y0 };
 }
 /* ---- odayı gören gözün (oda.js) etiketlerinden zemin ----
    M: 1 zemin, 2 zemin olmayan (duvar, eşya), 0 emin değil. Tek tük lekeler silinir, küçük zemin adaları zemin sayılmaz */
@@ -734,7 +746,7 @@ export function gozTemizle({ S, G, w, h }, isin) {
 const DIP = [0.5, 0, 2.2, 0.8, 0.6, 0.9, 0.75, 1.6, 1, 0, 0, 0.8]; // sınıfa göre engelin boyu (kişi ve hayvan kalıcı yazılmaz)
 // etiketleri yere serer: her hücreye giden bakış ışını neye çarptıysa o oy yazılır (gozOyla); zeminin bittiği yerdeki eşya ya da duvar dibi engeldir
 export function gozSer(g, harita, an, a = 1) {
-  const { M, S, G, w, h, goz } = g,
+  const { M, S, G, A, w, h, goz } = g,
     Z = harita.zemin,
     E = new Map(),
     dik = goz.y - Z,
@@ -746,6 +758,7 @@ export function gozSer(g, harita, an, a = 1) {
     for (let y = h - 2; y > 0; y--) {
       const i = y * w + x;
       if (M[i] === 1 || M[i + w] !== 1 || M[i - w] === 1) continue;
+      if (A?.[i]) continue; // masanın iki ayağının arası: orada duran bir şey yok, yalnız oraya girilmez
       let c = 0,
         kati = 0,
         gv = 0;
@@ -792,7 +805,7 @@ export function gozSer(g, harita, an, a = 1) {
       const k = floor(q[1] * h) * w + floor(q[0] * w),
         m = M[k] || (S[k] !== 1 ? 2 : 0); // ne olduğu belirsiz ama zemin değil: yine karşı oydur (güveni kadar)
       if (!m || E.has(harita.k(x, z))) continue;
-      harita.gozOyla(x, z, m, guv(k) * deger(u), an);
+      harita.gozOyla(x, z, m === 2 && A?.[k] ? 4 : m, guv(k) * deger(u), an);
       if (m === 1) n++;
     }
   harita.surum += n + E.size;
@@ -858,6 +871,10 @@ export function gozde(g, x, z, y) {
   if (!q || q[0] < 0 || q[1] < (g.y0 || 0) || q[0] >= 1 || q[1] >= 1) return null;
   return g.M[floor(q[1] * g.h) * g.w + floor(q[0] * g.w)];
 }
+const masadaMi = (g, x, z, y) => {
+  const q = g.A && g.ekran(x - g.goz.x, y - g.goz.y, z - g.goz.z);
+  return !!q && q[0] >= 0 && q[1] >= (g.y0 || 0) && q[0] < 1 && q[1] < 1 && g.A[floor(q[1] * g.h) * g.w + floor(q[0] * g.w)] === 1;
+};
 // iki bakış yerdeki aynı noktalara aynı şeyi mi diyor (0..1)
 export function gozUyum(a, b, y) {
   let n = 0,
@@ -872,7 +889,9 @@ export function gozUyum(a, b, y) {
         const d = p.isin((i + 0.5) / p.w, (j + 0.5) / p.h);
         if (d.y > -0.12) continue;
         const t = (y - p.goz.y) / d.y,
-          v = gozde(q, p.goz.x + d.x * t, p.goz.z + d.z * t, y);
+          X = p.goz.x + d.x * t,
+          Z = p.goz.z + d.z * t,
+          v = masadaMi(q, X, Z, y) ? null : gozde(q, X, Z, y); // cam masa bir bakışta tanınır, öbüründe tanınmaz: bu göz kararsızlığı değildir
         if (v) (n++, v === 1 && k++);
       }
   return n < 12 ? 1 : k / n;
@@ -1176,11 +1195,145 @@ export function ustKenar(goru, no, u, v, en = 0.13) {
   // kenarın üstünde kuşun durabileceği boşluk: başka bir eşyanın içi değil (raf arası)
   return (y0 + 0.5) / h;
 }
+/* ---- telefonun yön olayları -> görüntünün çekildiği andaki duruş ----
+   Olaylar 20-60 Hz gelir, 0,1 dereceye yuvarlanır; görüntü de sensör de kendi gecikmesiyle gelir. gec: sensör görüntüden kaç saniye geride
+   (eksi: önde), dönüşlerde görüntünün kaymasıyla karşılaştırılarak ölçülür (goruntu). Öndeyse eski duruş okunur, gerideyse son hızla az ileri götürülür. */
+const SUZ = 14,
+  GEC = Array.from({ length: 23 }, (_, i) => (i - 11) * 0.02);
+export class Yon {
+  L = []; // [t, q]
+  gec = 0;
+  // açılar derece, ekran: ekranın dönüşü; t: saniye
+  olay(alfa, beta, gama, ekran, t) {
+    const D = PI / 360,
+      a = [sin(beta * D), cos(beta * D)],
+      b = [sin(alfa * D), cos(alfa * D)],
+      c = [sin(-gama * D), cos(-gama * D)],
+      R = Math.SQRT1_2;
+    let q = qCarp(
+      qCarp(
+        [
+          a[0] * b[1] * c[1] + a[1] * b[0] * c[0],
+          a[1] * b[0] * c[1] - a[0] * b[1] * c[0],
+          a[1] * b[1] * c[0] - a[0] * b[0] * c[1],
+          a[1] * b[1] * c[1] + a[0] * b[0] * c[0],
+        ],
+        [-R, 0, 0, R],
+      ),
+      [0, 0, sin(-ekran * D), cos(ekran * D)],
+    );
+    const L = this.L,
+      s = L.at(-1);
+    if (this.ekran !== ekran || (s && t - s[0] > 0.7)) {
+      // ekran döndü ya da olaylar uzun süre kesildi: eskiyle karıştırılmaz
+      L.length = 0;
+      this.q = null;
+      this.ekran = ekran;
+    } else if (s) {
+      // tek olayda insanın dönemeyeceği kadar dönüş: pusula kendini düzeltmiştir, kişi dönmemiştir
+      const [y, e] = qAyir(q, s[2]);
+      if (t - s[0] < 0.12 && abs(y) > 0.2 && e < 0.1) this.sic -= y;
+    }
+    // telefon kıpırdamayınca olay gelmez: aradaki süre eski duruştur, yavaş bir dönüş değil
+    if (L.length && t - s[0] > 0.1) L.push([t - 0.04, s[1], s[2]]);
+    L.push([t, qCarp([0, sin(this.sic / 2), 0, cos(this.sic / 2)], q), q]);
+    while (L.length > 2 && L[1][0] < t - 0.9) L.shift();
+  }
+  // t anında gelmiş olayların söylediği duruş (süzülmemiş)
+  oku(t) {
+    const L = this.L;
+    let i = L.length - 1;
+    if (i < 1 || t > L[i][0] || t < L[0][0]) return null;
+    while (i > 1 && L[i - 1][0] > t) i--;
+    return qAra(L[i - 1][1], L[i][1], (t - L[i - 1][0]) / (L[i][0] - L[i - 1][0] || 1));
+  }
+  /* görüntü t0 ile t1 arasında dünya ekseninde y kadar döndü: sensör bunu ne kadar geç (ya da erken) söylüyor?
+     Yanıt ancak gecikme kadar sonra belli olur, ölçü o yüzden bekletilir. */
+  goruntu(t0, t1, y) {
+    this.B.push([t0, t1, y]);
+    while (this.B.length && this.B[0][1] < t1 - 0.27) {
+      const [a, b, y] = this.B.shift(),
+        E = GEC.map((g) => {
+          const p = this.oku(a + g),
+            q = p && this.oku(b + g);
+          return q ? qAyir(q, p)[0] - y : null;
+        });
+      if (E.includes(null) || E.some((e) => abs(e) > 0.35)) continue;
+      E.forEach((e, i) => (this.E[i] = this.E[i] * 0.99 + e * e));
+      this.top = this.top * 0.99 + y * y;
+    }
+    let j = 0;
+    this.E.forEach((e, i) => e < this.E[j] && (j = i));
+    // dönüş yeterince büyük, en iyi gecikme öbürlerinden belirgin iyi
+    if (this.top > 0.04 && this.E[j] < this.top * 0.25 && max(...this.E) > this.E[j] * 2.5) {
+      const [a, b, c] = [this.E[j - 1] ?? this.E[j + 1], this.E[j], this.E[j + 1] ?? this.E[j - 1]];
+      this.ol = GEC[j] + (0.02 * max(-1, min(1, (a - c) / (a + c - 2 * b || 1)))) / 2 + 1 / SUZ;
+    }
+  }
+  B = [];
+  E = GEC.map(() => 0);
+  top = 0;
+  ol = null; // ölçülen gecikme, süzgecinki de içinde
+  sic = 0; // pusula sıçramalarının toplamı (radyan)
+  // şimdi çizilecek duruş
+  al(t, dt) {
+    const L = this.L,
+      s = L.at(-1);
+    if (!s) return null;
+    this.gec += max(-dt * 0.2, min(dt * 0.2, (this.ol || 0) - this.gec)); // gecikme düzeltmesi göze batmadan değişir
+    const u = t + this.gec;
+    let i = L.length - 1;
+    while (i > 0 && L[i - 1][0] > u) i--;
+    // u, i-1 ile i arasında; son olaydan ilerideyse son iki olayın hızıyla sürdürülür (en çok 90 ms)
+    let h = s[1];
+    if (L[i][0] > u && i > 0) h = qAra(L[i - 1][1], L[i][1], (u - L[i - 1][0]) / (L[i][0] - L[i - 1][0]));
+    else if (L[i][0] > u) h = L[0][1];
+    else if (this.gec > 0) {
+      let j = L.length - 1;
+      while (j > 0 && s[0] - L[j][0] < 0.06) j--;
+      const a = s[0] - L[j][0],
+        hiz = a > 0.02 ? (2 * Math.acos(min(1, abs(s[1].reduce((n, v, i) => n + v * L[j][1][i], 0))))) / a : 0,
+        // dururken titremeyi büyütmesin, olaylar kesilince (telefon durdu) ileri gitmesin
+        k = max(0, min(1, (hiz - 0.1) / 0.25)) * max(0, min(1, (0.16 - (t - s[0])) / 0.06));
+      if (k) h = qAra(L[j][1], s[1], 1 + (k * min(0.12, u - s[0])) / a);
+    }
+    return (this.q = this.q ? qAra(this.q, h, min(1, dt * SUZ)) : h);
+  }
+}
+const qCarp = (a, b) => [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ],
+  qAra = (a, b, k) => {
+    const y = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1,
+      q = a.map((v, i) => v + (b[i] * y - v) * k),
+      n = 1 / hypot(...q);
+    return q.map((v) => v * n);
+  },
+  // b'den a'ya dünya eksenindeki dönüş (y) ve geri kalan eğilme (toplam açı); yan: kamera ekseninde kalan [x, z]
+  qAyir = (a, b) => {
+    const f = qCarp(a, [-b[0], -b[1], -b[2], b[3]]);
+    let y = 2 * Math.atan2(f[1], f[3]);
+    if (y > PI) y -= 2 * PI;
+    if (y < -PI) y += 2 * PI;
+    const g = qCarp([0, -sin(y / 2), 0, cos(y / 2)], a),
+      k = qCarp([-b[0], -b[1], -b[2], b[3]], g),
+      i = k[3] < 0 ? -2 : 2;
+    return [y, 2 * hypot(k[0], k[1], k[2]), k[0] * i, k[2] * i];
+  };
 /* ---- ölçemeyen telefonda kişinin yürüyüşünü yerdeki desenden izleme ----
    zemindeki köşelerin dünyadaki yeri bir kez yazılır; sonraki karelerde nerede göründüklerinden kameranın yeri bulunur */
 const ESK = +(globalThis.process?.env?.ESK ?? 0.65),
   KN = +(globalThis.process?.env?.KN ?? 14),
   KM = +(globalThis.process?.env?.KM ?? 80);
+const YAN4 = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+];
 export class Izci {
   constructor() {
     this.L = [];
@@ -1300,6 +1453,77 @@ export class Izci {
           }
         return c / sqrt(max(4, s - (m * m) / N));
       },
+      // zemindeki belirgin köşeler, ekrana yayılmış, en belirgini önde: [güç, X, Y]
+      koseler = () => {
+        const C = [],
+          ad = 11;
+        if (!maske) return C;
+        for (let cy = 0; cy < h; cy += ad)
+          for (let cx = 0; cx < w; cx += ad) {
+            let en = 0,
+              X = 0,
+              Y = 0;
+            for (let y = max(6, cy); y < min(h - 6, cy + ad); y += 2)
+              for (let x = max(6, cx); x < min(w - 6, cx + ad); x += 2) {
+                if (
+                  !maske(x / w, y / h) ||
+                  !maske(max(0, x - 4) / w, y / h) ||
+                  !maske(min(w - 1, x + 4) / w, y / h) ||
+                  !maske(x / w, max(0, y - 4) / h)
+                )
+                  continue;
+                let a = 0,
+                  b = 0,
+                  c = 0;
+                for (let e = -2; e <= 2; e++)
+                  for (let f = -2; f <= 2; f++) {
+                    const i = (y + e) * w + x + f,
+                      ix = g[i + 1] - g[i - 1],
+                      iy = g[i + w] - g[i - w];
+                    a += ix * ix;
+                    b += iy * iy;
+                    c += ix * iy;
+                  }
+                const m = (a + b) / 2 - sqrt(((a - b) / 2) ** 2 + c * c);
+                if (m > en) ((en = m), (X = x), (Y = y));
+              }
+            if (en > KM) C.push([en, X, Y]);
+          }
+        return C.sort((a, b) => b[0] - a[0]);
+      },
+      /* İz koptu, yer hiç bilinmiyor ama nereye bakıldığı (q) aşağı yukarı belli: görünen her köşe, akıldaki kendine benzeyen her köşe için
+         "öyleyse kişi şuradadır" der; sözlerin toplandığı yer kişinin yeridir. dönüş: en çok üç yer [{x, z, n}] */
+      oyla = (L, q) => {
+        const V = [];
+        for (const [, X, Y] of koseler().slice(0, 36)) {
+          const e = yer([0, 0], q, X, Y);
+          if (!e || e[2] > 4.2) continue;
+          const U = [];
+          for (const p of L) {
+            if (abs(e[2] / p.uz - 1) > 0.6) continue;
+            let c = uy(p, X, Y);
+            if (c < 0.3) continue;
+            for (const [a, b] of YAN4) c = max(c, uy(p, X + a, Y + b));
+            if (c > 0.72) U.push([c, p.x - e[0], p.z - e[1], X * 200 + Y, 0.07 + 0.05 * e[2]]);
+          }
+          V.push(...U.sort((a, b) => b[0] - a[0]).slice(0, 6));
+        }
+        const S = [];
+        for (const v of V) {
+          if (hypot(v[1] - o.x, v[2] - o.z) > 2.5) continue;
+          const K = new Map();
+          let x = 0,
+            z = 0,
+            n = 0;
+          for (const u of V)
+            if (hypot(u[1] - v[1], u[2] - v[2]) < (u[4] + v[4]) / 2 && !K.has(u[3])) (K.set(u[3], 1), (x += u[1]), (z += u[2]), n++);
+          if (n >= 6) S.push({ x: x / n, z: z / n, n });
+        }
+        S.sort((a, b) => b.n - a.n);
+        const Y = [];
+        for (const s of S) if (Y.length < 3 && Y.every((y) => hypot(s.x - y.x, s.z - y.z) > 0.15)) Y.push(s);
+        return Y;
+      },
       // köşeyi (X, Y) çevresinde ara
       ara = (p, X, Y, R, ad) => {
         let en = -1,
@@ -1328,7 +1552,35 @@ export class Izci {
       T1 = T0.map((v, i) => (i > 1 ? DZ[i - 2] : v)),
       T2 = [o.x, o.z, ...DZ],
       sy = this.guven > 0.7 ? 0.12 : 0.3,
-      sig = o.serbest ? [sy, sy, 0.12, 0.03, 0.03] : [sy, sy, 0.003, 0.003, 0.003],
+      // sensörün dediği dönüş hızı: hızlı dönerken gecikmesi, yavaş kayarken pusulası yanıltır; o kadar az güvenilir
+      [dy_, de_] = o.serbest || !this.sensQ ? [0, 0] : qAyir(o.q, this.sensQ),
+      w1 = dy_ / dt,
+      sd_ = (this.oynak = max(min(0.12, 0.1 * abs(w1)), (this.oynak || 0) * 0.7)),
+      se_ = (this.oynakE = max(min(0.05, (0.1 * de_) / dt), (this.oynakE || 0) * 0.7)),
+      sigS = [sy, sy, 0.003 + sd_, 0.003 + se_, 0.003 + se_ / 2],
+      sigF = [sy, sy, 0.12, 0.03, 0.03];
+    let sig = o.serbest ? sigF : sigS;
+    if (!o.serbest) this.sensQ = [...o.q];
+    // sensör varken de hızlı dönüşte ve iz zayıfken dönüş bir de bütün görüntüden ölçülür: sensörün gecikmesi, pusulanın kayması buradan bilinir
+    let qg = null,
+      dg = null;
+    if (!o.serbest) {
+      this.donT = abs(w1) > 0.25 || this.guven < 0.7 ? 0.5 : (this.donT || 0) - dt;
+      const D_ = (this.don ||= new Doner());
+      if (this.donT > 0) {
+        dg = D_.bak(gr);
+        const f = (2 * ty) / h;
+        if (this.donK && D_.A && !(dg.yeni && !dg.dx && !dg.dy)) {
+          const q = carp(this.donK, [Math.atan(dg.dy * f) / 2, Math.atan(dg.dx * f) / 2, dg.da / 2, 1]),
+            m = 1 / hypot(...q);
+          qg = q.map((v) => v * m);
+          if (this.donO && o.yon && o.an - this.donAn < 0.3) o.yon.goruntu(this.donAn, o.an, qAyir(qg, this.donO)[0]);
+        }
+        this.donO = qg;
+        this.donAn = o.an;
+      } else D_.A = this.donK = this.donO = null;
+    }
+    const
       cozum = (F, P) => {
         P = [...P];
         for (const e of [8, 5, 3, 1.8, 1.4, 1.4]) {
@@ -1403,13 +1655,15 @@ export class Izci {
     const dene = (L, R, ust) => {
       for (const [q, t] of L) {
         ((Q0 = q), (T0 = t));
+        sig = o.serbest || q !== o.q ? sigF : sigS;
         const k = bul(R, 1, ust),
           s = k.F.length >= 5 ? cozum(k.F, t) : null;
         if (s) s.say = k.n;
-        if (!F.length || (yeter(s, k.F) && s.n > (S?.n || 0) + 1)) ((S = s), ({ F, n } = k), (en = [q, t]));
+        if (!F.length || (yeter(s, k.F) && s.n > (S?.n || 0) + 1 && (o.serbest || q === o.q || s.n >= 10))) ((S = s), ({ F, n } = k), (en = [q, t]));
       }
     };
     dene([[Q0, T1]], 6, 32);
+    if (qg && !(S?.n >= 10 && S.n >= n * 0.8)) dene([[qg, [o.x, o.z, 0, 0, 0]]], 6, 32);
     // hızlı yürürken bir de durmuş olabileceği denenir
     if (hypot(...V) > 0.15 && !(S?.n >= 10 && S.n >= n * 0.8)) dene([[(o.serbest && this.sonQ) || o.q, T2]], 6, 32);
     // iz kaçtı: daha geniş arama; algılayıcısızda bir de son bulunan duruştan (görüntü kayması yürüyüşü dönüş sanmış olabilir)
@@ -1420,33 +1674,52 @@ export class Izci {
               [o.q, T1],
               [this.sonQ, T1],
             ]
-          : [[o.q, T1]],
+          : this.sonQ && this.kopuk < 0.6
+            ? [
+                [o.q, T1],
+                [this.sonQ, [o.x, o.z, 0, 0, 0]], // sensör döndü diyor ama görüntü yerinde: pusula kaymıştır
+              ]
+            : [[o.q, T1]],
         12,
         22,
       );
     // iz koptu ya da köşeler yolda baştan seçildi: eski anılardan yer bulunur
     let yerBul = false;
     this.anN = (this.anN || 0) + 1;
+    if (o.don?.kayip > 1) this.kor = 1;
     const kop = !yeter(S, F),
       eski = !kop && this.devre > 0 && this.AN.some((a) => a.devre < this.devre);
-    if (this.AN.length && ((kop && this.guven < 0.95 && this.anN % 3 === 0) || (eski && this.anN % 8 === 0))) {
+    if ((this.AN.length || this.L.length > 9) && ((kop && this.guven < 0.95 && this.anN % 3 === 0) || (eski && this.anN % 8 === 0))) {
       const L0 = this.L,
         ks = [S, F, n],
         f = (8 * ty) / h;
       let iyi = null,
         kaba = null;
-      for (const { a, dx, dy, c: cc } of this.benzer(kucult4(g, w, h), eski ? this.devre : null)) {
-        const q = o.serbest ? carp(a.q, [Math.atan(dy * f) / 2, Math.atan(dx * f) / 2, 0, 1]) : o.q,
+      const esik = this.kor > 0 ? 0.74 : 0.87; // dönüş görüntüden izlenemediyse eldeki yön zaten yanlıştır, daha azı yeter
+      const AD = this.benzer(kucult4(g, w, h), eski ? this.devre : null);
+      {
+        // en eski devreden başlayarak: onun köşeleri hayvanın konduğu andaki yere göredir
+        const q = o.serbest || en[0] !== o.q ? en[0] : ((Q0 = o.q), durus([0, 0, ...DZ]));
+        const DV = [...new Set([...this.AN.map((b) => b.devre), ...(eski ? [] : [this.devre])])].sort((a, b) => a - b);
+        for (const d of DV.length > 3 ? [DV[0], DV[1], DV.at(-1)] : DV) {
+          if (eski && d >= this.devre) continue;
+          const pts = [...new Set([...this.AN.flatMap((b) => (b.devre === d ? b.pts : [])), ...(d === this.devre ? L0 : [])])];
+          for (const y of pts.length > 7 ? oyla(pts.slice(0, 90), q) : []) AD.push({ a: { ...y, pts, devre: d }, oy: q });
+        }
+      }
+      for (const { a, dx, dy, c: cc, oy } of AD) {
+        const q = oy ? oy : o.serbest ? carp(a.q, [Math.atan(dy * f) / 2, Math.atan(dx * f) / 2, 0, 1]) : o.q,
           m = 1 / hypot(...q);
-        if (cc > (kaba?.cc || 0.87)) kaba = { a, cc, q: q.map((v) => v * m) };
+        if (cc > (kaba?.cc || esik)) kaba = { a, cc, q: q.map((v) => v * m) };
         this.L = [...new Set([...a.pts, ...this.AN.flatMap((b) => (b.devre === a.devre ? b.pts : [])), ...(a.devre === this.devre ? L0 : [])])];
-        ((Q0 = q.map((v) => v * m)), (T0 = [a.x, a.z, ...DZ]));
+        ((Q0 = q.map((v) => v * m)), (T0 = [a.x, a.z, ...(oy ? [0, 0, 0] : DZ)]));
+        sig = o.serbest || oy ? sigF : sigS;
         let k = bul(9, 1, 30),
           c = k.F.length >= 7 ? cozum(k.F, T0) : null;
         if (!c || c.n < 6) continue;
         // bulunan duruştan bir daha, dar aramayla: doğruysa daha çok köşe yerine oturur
         ((Q0 = c.q), (T0 = [c.P[0], c.P[1], 0, 0, 0]));
-        if (!o.serbest) ((Q0 = o.q), (T0 = c.P));
+        if (!o.serbest && !oy) ((Q0 = o.q), (T0 = c.P));
         k = bul(4, 1, 36);
         c = k.F.length >= 8 ? cozum(k.F, T0) : null;
         if (c) c.say = k.n;
@@ -1472,7 +1745,17 @@ export class Izci {
         const Q = ks[0]?.q,
           ters_ = eski && Q && kaba?.cc > 0.9 && abs(kaba.q[0] * Q[0] + kaba.q[1] * Q[1] + kaba.q[2] * Q[2] + kaba.q[3] * Q[3]) < 0.9986; // ~6 derece
         if (eski) this.tersN = ters_ ? (this.tersN || 0) + 1 : 0;
-        if (kaba && o.serbest && this.anN > (this.kabaN || 0) && (kop ? this.guven <= 0.1 : this.tersN > 1)) {
+        const az = kaba && !kaba.a.pts.length; // yerde köşe yokken yazılmış anı: yalnız yönü bilinir
+        if (kaba && !o.serbest) {
+          // sensör var ama görüntü bildik bir yere bakıyor ve yön başka: pusula kaymıştır, eğim sensörün
+          const y = kop && this.guven <= 0.1 && abs(w1) < 0.3 ? qAyir(kaba.q, ((Q0 = o.q), durus([0, 0, ...DZ])))[0] : 0;
+          if (abs(y) > 0.1) {
+            this.duz = DZ.map((v, i) => (i ? v : v + y));
+            return { x: o.x, z: o.z, q: durus([0, 0, ...this.duz]), tut: false, yerBul: true };
+          }
+        } else if (az && kop && this.guven <= 0.1 && qAyir(kaba.q, en[0]).reduce((t, v, i) => (i < 2 ? t + abs(v) : t), 0) < 0.05) {
+          // zaten orada
+        } else if (kaba && this.anN > (this.kabaN || 0) && (kop ? this.guven <= 0.1 : this.tersN > 1)) {
           this.tersN = 0;
           const { a, q } = kaba;
           this.kabaN = this.anN + 12;
@@ -1481,7 +1764,7 @@ export class Izci {
           this.AN = this.AN.filter((b) => b.devre <= a.devre);
           this.devre = a.devre;
           this.guven = 0.35;
-          this.kopuk = 0;
+          this.kopuk = this.kor = 0;
           this.sonQ = q;
           V[0] = V[1] = 0;
           return { x: a.x, z: a.z, q, tut: false, yerBul: true };
@@ -1489,6 +1772,7 @@ export class Izci {
       }
     }
     [Q0, T0] = en;
+    if (!o.serbest && Q0 !== o.q && !yeter(S, F)) ((Q0 = o.q), (T0 = T1)); // görüntü bir şey demiyorsa söz sensörün
     const tut = yeter(S, F);
     this.bilgi = `${F.length}/${n} uyan ${S?.n ?? 0}`;
     let P = T0,
@@ -1496,7 +1780,11 @@ export class Izci {
     if (tut) {
       this.kopuk = 0;
       ((P = S.P), (q = S.q));
-      if (!o.serbest) this.duz = P.slice(2).map((v) => max(-0.12, min(0.12, v * 0.98)));
+      if (!o.serbest) {
+        // görüntünün bulduğu duruş ile sensörünki arasındaki fark. Yönünki sınırsızdır (pusula), eğimi yerçekimi bilir
+        const f = Q0 === o.q ? P.slice(2) : ((v) => [v[0], v[2], v[3]])(qAyir(q, o.q));
+        this.duz = [f[0], ...f.slice(1).map((v) => max(-0.12, min(0.12, v * 0.98)))];
+      }
       this.guven = min(1, this.guven + 0.25);
       this.sonQ = q;
       const k = min(1, dt * 6);
@@ -1517,12 +1805,18 @@ export class Izci {
         } else p.kac += 2;
     } else {
       this.guven = max(0, this.guven - 0.1);
+      if (qg && !this.don.kayip && abs(w1) < 0.5) {
+        // yerde köşe yok: sensör dönüyor ama görüntünün bütünü dönmüyorsa (kişinin adımı 10 dereceyi geçirmez) pusula kaymıştır
+        const y = ((Q0 = o.q), qAyir(qg, durus([0, 0, ...DZ]))[0]);
+        if (abs(y) > 0.17) ((this.duz = [DZ[0] + y, DZ[1], DZ[2]]), (T0 = [T0[0], T0[1], ...this.duz]));
+      }
       this.kopuk = (this.kopuk || 0) + dt; // bulanık bir iki kare yüzünden bildiği köşeler atılmaz
       // iz kaçtı: kısa süre son hızla sürdüğü varsayılır
       V[0] *= 0.85;
       V[1] *= 0.85;
       ((P = T0), (q = durus(P)));
     }
+    if (dg?.yeni) ((this.donK = [...q]), (this.donO = this.donK));
     for (const p of this.L) if (p.gor === null && tut) p.kac++;
     if (tut && !yerBul && this.guven > 0.9 && S.n >= 12 && S.n > F.length * 0.7) {
       const yakin = (a) => hypot(a.x - P[0], a.z - P[1]) < 0.22 && abs(a.q[0] * q[0] + a.q[1] * q[1] + a.q[2] * q[2] + a.q[3] * q[3]) > 0.9975; // ~8 derece
@@ -1531,44 +1825,18 @@ export class Izci {
         if (this.AN.length > 18) this.AN.splice(3, 1);
       }
     }
+    // yerde izlenecek köşe yok (düz renk zemin): bakılan yönler yine de akılda tutulur, hızlı dönüşten sonra yön bunlardan bulunur
+    if (tut) this.kor = 0;
+    if (!tut && (!this.kor || !this.AN.length) && this.guven <= 0.05 && this.anN % 4 === 0 && (!w1 || abs(w1) < 0.4) && this.AN.length < 18) {
+      const k = kucult4(g, w, h);
+      if (!this.AN.some((a) => abs(a.q[0] * q[0] + a.q[1] * q[1] + a.q[2] * q[2] + a.q[3] * q[3]) > 0.9975) && !(this.benzer(k)[0]?.c > 0.8))
+        this.AN.push({ k, q: [...q], x: P[0], z: P[1], pts: [], devre: this.devre });
+    }
     this.L = this.L.filter((p) => (p.gor = undefined) || p.kac < 10);
     // yeni köşeler: yalnızca zeminden, ekrana yayılarak
     if ((tut ? S.n < 26 && (this.sira = (this.sira || 0) + 1) % (S.n < 12 ? 1 : 3) === 0 : !n || (this.guven <= 0.05 && this.kopuk > 1.6)) && maske) {
       if (!tut && this.guven <= 0.05 && this.kopuk > 1.6) ((this.L = []), this.devre++, (this.kopuk = 0));
-      const C = [],
-        ad = 11;
-      for (let cy = 0; cy < h; cy += ad)
-        for (let cx = 0; cx < w; cx += ad) {
-          let en = 0,
-            X = 0,
-            Y = 0;
-          for (let y = max(6, cy); y < min(h - 6, cy + ad); y += 2)
-            for (let x = max(6, cx); x < min(w - 6, cx + ad); x += 2) {
-              if (
-                !maske(x / w, y / h) ||
-                !maske(max(0, x - 4) / w, y / h) ||
-                !maske(min(w - 1, x + 4) / w, y / h) ||
-                !maske(x / w, max(0, y - 4) / h)
-              )
-                continue;
-              let a = 0,
-                b = 0,
-                c = 0;
-              for (let e = -2; e <= 2; e++)
-                for (let f = -2; f <= 2; f++) {
-                  const i = (y + e) * w + x + f,
-                    ix = g[i + 1] - g[i - 1],
-                    iy = g[i + w] - g[i - w];
-                  a += ix * ix;
-                  b += iy * iy;
-                  c += ix * iy;
-                }
-              const m = (a + b) / 2 - sqrt(((a - b) / 2) ** 2 + c * c);
-              if (m > en) ((en = m), (X = x), (Y = y));
-            }
-          if (en > KM) C.push([en, X, Y]);
-        }
-      C.sort((a, b) => b[0] - a[0]);
+      const C = koseler();
       for (const [, X, Y] of C.slice(0, 40)) {
         const e = yer(P, q, X, Y);
         if (!e || e[2] > 4.5) continue;
@@ -1577,6 +1845,8 @@ export class Izci {
         if (t.kontrast > KN) this.L.unshift({ x: e[0], z: e[1], t, ox: 0, oy: 0, uz: e[2], kac: 0, yas: 0 });
       }
       if (this.L.length > 140) this.L.length = 140;
+      // ilk köşeler: hayvan konar konmaz telefon başka yana dönerse dönülecek yer bilinsin
+      if (!this.AN.some((b) => b.pts.length) && this.L.length > 9) this.AN.push({ k: kucult4(g, w, h), q: [...q], x: P[0], z: P[1], pts: [...this.L], devre: this.devre });
     }
     return tut || (this.guven > 0.05 && this.L.length) ? { x: P[0], z: P[1], q, tut, yerBul } : null;
   }

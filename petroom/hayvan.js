@@ -2190,8 +2190,11 @@ export class Hayvan {
     if (!this.sp) this.sp = [this.pos.x, this.pos.z, this.yon];
     if (dt > 0) {
       const q = [(this.pos.x - this.sp[0]) / dt, (this.pos.z - this.sp[1]) / dt, sar(this.yon - this.sp[2]) / dt];
-      this.vx = yakla(this.vx, q[0], 14, dt);
-      this.vz = yakla(this.vz, q[1], 14, dt);
+      // atlayıştan inince uçuşun hızı kalmaz: kalan hız ayağı bir karede savuruyordu
+      const indi = this.havaO && !this.hava;
+      this.havaO = this.hava;
+      this.vx = indi ? 0 : yakla(this.vx, q[0], 14, dt);
+      this.vz = indi ? 0 : yakla(this.vz, q[1], 14, dt);
       this.wy = yakla(this.wy, q[2], 14, dt);
       this.sp = [this.pos.x, this.pos.z, this.yon];
     }
