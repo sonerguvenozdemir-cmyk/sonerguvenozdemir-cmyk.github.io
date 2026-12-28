@@ -26,12 +26,12 @@ export const renk = `(d, W, H, w, h) => {
 }`;
 const TABAN = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
 // büyük dosyalar (kitaplık 11 MB, model 3 MB) bir kez iner, telefonda kalır. Model ya da kitaplık değişirse adı da değişmeli
-const DEPO = "petroom-goz-3";
+const DEPO = "petroom-goz-4";
 // (adres, ne kadar indi, öncelik) -> ArrayBuffer; önce telefonda saklanana bakılır
 export const al = `async (u, ilerle, oncelik) => {
   let D = null;
   try { D = await caches.open("${DEPO}"); const c = await D.match(u); if (c) { const b = await c.arrayBuffer(); if (b.byteLength > 1e5) { ilerle?.(b.byteLength); return b; } } } catch {}
-  const r = await fetch(u, { priority: oncelik || "high" });
+  const r = await fetch(u, { priority: oncelik || "high", cache: /onnx$/.test(u) ? "no-cache" : "default" });
   if (!r.ok) throw Error("indirme " + r.status);
   const L = [];
   let n = 0, b;
