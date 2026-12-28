@@ -1579,7 +1579,7 @@ export class Kamera {
       },
     };
     // konulacak yüksek yerler: ölçen telefonda haritadan; kişi parmağıyla da seçebilir
-    ev.yuksek = (o) => this.harita.konaklar(this.xr ? this.harita.yuksekler(this.goz_, o) : []);
+    ev.yuksek = (o) => (this.harita ? this.harita.konaklar(this.xr ? this.harita.yuksekler(this.goz_, o) : []) : []);
     ev.yerSec = (f) => {
       this.yerSec = f;
     };
