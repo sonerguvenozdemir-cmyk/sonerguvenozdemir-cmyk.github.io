@@ -709,3 +709,89 @@ export function gorunum(h, id = h.id) {
   h.gozYer = gz.map((q) => q.clone().applyMatrix4(B.clone().invert()));
   if (gz[0]) gozTak(h, a, gz);
 }
+/* ---- derinlik ölçemeyen telefonda örtme: gözün etiketinden "eşya şu uzaklıkta" haritası ----
+   Eşyanın uzaklığı, o sütunda altındaki ilk zeminin uzaklığıdır. A: her hücrenin ekrana dik uzaklığı (mm, 0: örtmez); f: şimdiki bakışın ileri yönü */
+export function ortDerin(g, eski, f, A) {
+  const { S, G, w, h } = g,
+    boy = g.goz.y - (g.zemin || 0),
+    R = new Float32Array(w * h),
+    I = new Array(w * h),
+    DOLU = new Uint8Array(w * h);
+  A.fill(0);
+  for (let x = 0; x < w; x++) {
+    let u = 0,
+      n = 0,
+      ilk = true;
+    for (let y = h - 1; y >= 0; y--) {
+      const i = y * w + x,
+        s = S[i],
+        d = (I[i] = g.isin((x + 0.5) / w, (y + 0.5) / h)),
+        r = d.y < -0.05 ? (boy * Math.hypot(d.x, d.z)) / -d.y : 0;
+      if (ilk) ((u = r), (ilk = false)); // karenin altından taşan eşya en çok bu kadar uzaktadır
+      if (s === 1 && G[i] > 110) (++n > 1 || y === h - 1) && r && (u = r);
+      else n = 0;
+      if (s > 2 && s < 9 && s !== 8 && G[i] > 120 && u && u < 5) R[i] = u;
+    }
+    // eşyanın ortasındaki tanınmamış delik (yastık, örtü) dolar: arkadaki şey oradan sızmaz
+    for (let y = h - 1, a = -1; y >= 0; y--) {
+      const i = y * w + x;
+      if (S[i] === 1) a = -1;
+      else if (R[i]) {
+        if (a > y + 1 && a - y < h * 0.16) for (let k = y + 1; k < a; k++) ((R[k * w + x] = R[a * w + x]), (DOLU[k * w + x] = 1));
+        a = y;
+      }
+    }
+  }
+  for (let y = 0; y < h; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      let r = R[i];
+      if (!r) continue;
+      const s = S[i],
+        d = I[i];
+      // sandalye ve masa ayaklıdır: altından görünen zemin arkadadır, en yakın ayağın dibi geçerlidir
+      if (s === 5 || s === 6)
+        for (const a of [-1, 1])
+          for (let k = 1; k < 8 && x + a * k >= 0 && x + a * k < w && S[i + a * k] === s; k++) if (R[i + a * k]) r = Math.min(r, R[i + a * k]);
+      // bir önceki bakış aynı yerde eşya görmediyse örtmez: tek karelik leke hayvanı silmesin
+      if (eski && !DOLU[i]) {
+        const q = eski.ekran(d.x, d.y, d.z);
+        if (q && q[0] >= 0 && q[1] >= 0 && q[0] < 1 && q[1] < 1) {
+          const e = eski.S[Math.floor(q[1] * eski.h) * eski.w + Math.floor(q[0] * eski.w)];
+          if (e < 3) continue;
+        }
+      }
+      A[i] = Math.min(65000, (1000 * (r * 1.05 + 0.12) * (d.x * f.x + d.y * f.y + d.z * f.z)) / Math.hypot(d.x, d.z));
+    }
+  return A;
+}
+// birim kareyi (ekran, 0..1) verilen dört köşeye (sol üst, sağ üst, sağ alt, sol alt) götüren dönüşüm; M: Matrix4, z satırı boş
+export function kareden([a, b, c, d], M) {
+  const X = a[0] - b[0] + c[0] - d[0],
+    Y = a[1] - b[1] + c[1] - d[1],
+    x1 = b[0] - c[0],
+    x2 = d[0] - c[0],
+    y1 = b[1] - c[1],
+    y2 = d[1] - c[1],
+    k = x1 * y2 - x2 * y1 || 1e-9,
+    g = (X * y2 - x2 * Y) / k,
+    h = (x1 * Y - X * y1) / k;
+  return M.set(
+    b[0] - a[0] + g * b[0],
+    d[0] - a[0] + h * d[0],
+    0,
+    a[0],
+    b[1] - a[1] + g * b[1],
+    d[1] - a[1] + h * d[1],
+    0,
+    a[1],
+    0,
+    0,
+    1,
+    0,
+    g,
+    h,
+    0,
+    1,
+  );
+}

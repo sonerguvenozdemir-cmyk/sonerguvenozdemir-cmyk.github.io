@@ -331,6 +331,62 @@
       .soz a {
         color: #1b588a;
       }
+      .soz p:has(.isr) {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+      }
+      /* yer aranırken telefonun nasıl tutulacağını gösteren küçük resim */
+      .isr {
+        flex: none;
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        perspective: 120px;
+      }
+      .isr svg {
+        width: 40px;
+        height: 40px;
+        overflow: visible;
+      }
+      .isr.asagi svg {
+        animation: isrAsagi 1.9s ease-in-out infinite;
+      }
+      .isr.yana svg {
+        animation: isrYana 2.6s ease-in-out infinite;
+      }
+      .isr.bas svg {
+        animation: isrBas 1.3s ease-in-out infinite;
+      }
+      @keyframes isrAsagi {
+        0%,
+        15% {
+          transform: rotateX(0);
+        }
+        60%,
+        85% {
+          transform: rotateX(-48deg) translateY(4px);
+        }
+      }
+      @keyframes isrYana {
+        0%,
+        100% {
+          transform: translateX(-7px) rotate(-7deg);
+        }
+        50% {
+          transform: translateX(7px) rotate(7deg);
+        }
+      }
+      @keyframes isrBas {
+        0%,
+        100% {
+          transform: translateY(-5px);
+        }
+        50% {
+          transform: translateY(3px);
+        }
+      }
       .serit {
         position: absolute;
         z-index: 2;
@@ -1910,14 +1966,27 @@
               soz.hidden = true;
             }, sure);
         }
+        // telefonun hareketini gösteren küçük resim: asagi | yana | bas (parmak)
+        const isaret = (ad) => {
+          const e = el("span", "isr " + ad);
+          e.setAttribute("aria-hidden", "true");
+          e.innerHTML =
+            ad === "bas"
+              ? '<svg viewBox="0 0 40 40" fill="none" stroke="#1b588a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M16 26V9a3.5 3.5 0 0 1 7 0v11l7 2a4 4 0 0 1 3 4l-1 7a4 4 0 0 1-4 3h-8a5 5 0 0 1-4-2l-7-8a3 3 0 0 1 4-4z" fill="#fff"/></svg>'
+              : '<svg viewBox="0 0 40 40" fill="none" stroke="#1b588a" stroke-width="3" stroke-linecap="round"><rect x="11" y="4" width="18" height="32" rx="4" fill="#fff"/><path d="M18 31h4"/></svg>';
+          return e;
+        };
         let dokunSoylendi = 0;
         const SOZ = {
-          ara: () => soyle("Telefonu yavaşça yere doğru gezdirin"),
+          bak: () => soyle([isaret("asagi"), "Telefonu yere doğru tutun"]),
+          ara: () => soyle([isaret("asagi"), "Telefonu yere doğru tutun"]),
+          gez: () => soyle([isaret("yana"), "Yavaşça sağa sola gezdirin"]),
+          dokun: () => soyle([isaret("bas"), "Yerde boş bir yere dokunun"]),
           var: () => {
             if (buOda) return bakimAc();
             dokunSoylendi++ < 2 ? soyle("Hayvana dokunun, bakın ne yapacak", 4500) : soyle("");
           },
-          dar: () => soyle("Burası dar. Telefonu daha boş bir yere, zemine doğru çevirin"),
+          dar: () => soyle([isaret("asagi"), "Burası dar. Yerin boş olduğu yana dön"]),
           kayip: () => soyle("Telefonu yavaşça gezdirin, ışık açık olsun"),
           dondu: () => soyle(""),
           koptu: () => soyle(["Kamera koptu. ", tus("Yeniden aç", () => kamera.uyan())]),
@@ -2950,7 +3019,7 @@
           odadaki = h;
           h.odaNo ??= -1;
           if (!kamera.xr && !kamera.resimde) nobet();
-          if (kamera.xr) soyle("Telefonu yavaşça yere doğru gezdirin");
+          if (kamera.xr) SOZ.ara();
           else soyle(`${h.ad} geliyor…`);
           try {
             const M = await hayvanYap(h, o.can.evre() < 1 && EV.YAVRU[h.id]);
@@ -2983,6 +3052,7 @@
                   } else if (ad === "yerSec") soyle("Kartal nereye konsun? Televizyonun, dolabın üstüne dokunun.", 12000);
                   else if (ad === "yerSecildi") soyle("");
                   else if (ad === "yerYok") soyle("Oraya konamadı. Televizyonun, dolabın üst kenarına dokunun.", 5000);
+                  else if (ad === "zeminAz") soyle("Yer dar. Telefonla yeri yavaşça gezdir, boş yer açılsın.", 5000);
                   else if (ad.startsWith("kucuk:")) soyle(`${h.ad} daha küçük. Büyüyünce verir.`, 4500);
                   else if (ad === "yumurta") soyle("Yuvada yumurta var!", 5000);
                   else if (ad === "cicek") soyle("Çiçekler açtı!", 4500);
@@ -3614,7 +3684,28 @@
             bakimAc();
           }
         }
-        if (location.hash.startsWith("#tani-")) ornekEkran(location.hash.slice(6)).catch(tani);
+        // #tani-goz: odayı gören göz bu tarayıcıda açılıyor mu, bir kareye kaç ms'de bakıyor
+        async function gozDene() {
+          const p = document.createElement("pre");
+          p.style.cssText = "position:fixed;inset:0;z-index:99;margin:0;padding:20px;background:#fff;color:#123;font:16px/1.5 monospace;white-space:pre-wrap";
+          p.textContent = "göz açılıyor";
+          document.body.append(p);
+          const { odaciAc, SINIF } = await import("./oda.js"),
+            t = performance.now(),
+            g = await odaciAc();
+          if (!g.bak) return (p.textContent = "göz açılamadı: " + g.yok);
+          p.textContent = `göz açıldı ${Math.round(performance.now() - t)} ms`;
+          const b = await createImageBitmap(await (await fetch("r3/at.webp")).blob());
+          for (let i = 0; i < 3; i++) {
+            const R = await g.bak(await createImageBitmap(b)),
+              n = {};
+            R?.S.forEach((v) => (n[SINIF[v]] = (n[SINIF[v]] || 0) + 1));
+            p.textContent += `\n${R ? R.w + "x" + R.h : g.hata} ${Math.round(g.ms)} ms ${JSON.stringify(n)}`;
+          }
+          g.kapat();
+        }
+        if (location.hash === "#tani-goz") gozDene().catch(tani);
+        else if (location.hash.startsWith("#tani-")) ornekEkran(location.hash.slice(6)).catch(tani);
 
         document.addEventListener("keydown", (e) => {
           if (e.key === "Escape") {
@@ -3663,6 +3754,8 @@
           kamYukle()
             .then(() => {
               $("olcer").textContent = xrVar ? "Bu telefon odayı ölçebiliyor." : "Bu telefon odayı ölçemiyor, zemini görüntüden buluyor.";
+              const g = kamModul && window.petroomGoz;
+              if (g) $("olcer").textContent += g.durum === "acik" ? ` Göz açık, ${g.ms} ms.` : ` Göz ${g.durum === "yok" ? "açılamadı: " + g.neden : "yükleniyor"}.`;
             })
             .catch(() => {});
         }

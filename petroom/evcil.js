@@ -30,6 +30,8 @@ const bosalt = (k) =>
       }
     if (x.isInstancedMesh) x.dispose();
   });
+// zemini görülene kadar bekleyebilen eşyalar (top hayvanın yanına düşer, daldaki meyve ile sepeti hüner getirir)
+const BEKLER = new Set(["kap", "su", "yatak", "yuva", "havuz", "basamak", "tunel", "cicek", "kutuk"]);
 const KEYIFLI = {
   kopek: ["kuyruk", "sevincZip"],
   inek: ["basSalla", "kuyruk"],
@@ -230,6 +232,10 @@ export class Evcil extends Canli {
   }
   koyEsya(ad, e, don = 0) {
     const eski = this.esyalar[ad];
+    if (this.bek?.[ad]) {
+      bosalt(this.bek[ad].kok);
+      delete this.bek[ad];
+    }
     if (eski) {
       eski.kok.removeFromParent();
       if (eski !== e) bosalt(eski.kok);
@@ -244,10 +250,11 @@ export class Evcil extends Canli {
     });
     e.p = eski && !eski.git ? eski.p.clone() : this.dunya(this.duzen(ad));
     e.elle = eski?.elle;
+    e.gordu = eski?.gordu;
     if (this.cevre.kisit2) [e.p.x, e.p.z] = this.cevre.kisit2(e.p.x, e.p.z, e.r + 0.03);
     const H = this.cevre.harita?.();
     // top duvarın öbür yanına düşmez
-    if (ad === "top" && H) for (let i = 0; i < 12 && !H.duzMu(this.ev.x, this.ev.z, e.p.x, e.p.z, e.r); i++) e.p.lerp(this.ev, 0.12);
+    if (ad === "top" && H) for (let i = 0; i < 12 && !(H.duzMu(this.ev.x, this.ev.z, e.p.x, e.p.z, e.r) && H.bak(e.p.x, e.p.z) === 0 && this.cevre.yerGor?.(e.p.x, e.p.z, e.r) !== false); i++) e.p.lerp(this.ev, 0.12);
     e.kok.position.copy(e.p);
     e.kok.rotation.y = this.on + don;
     e.kok.scale.setScalar(0.01);
@@ -267,7 +274,54 @@ export class Evcil extends Canli {
     for (const o of c.oyuncak) this.koyOyuncak(o);
     if (this.id === "tavuk") TV.yuvaKur(this);
     if (c.cicek != null) saksiKur(this);
-    this.esyaCik(true);
+    this.cikar(true);
+  }
+  // odaya girerken: önce kap ve su, sonra yer kaldıkça ötekiler; sığmayan ya da yeri görülmeyen bekler
+  cikar() {
+    if (!this.cevre.harita?.()) return;
+    const L = Object.keys(this.esyalar).filter((ad) => BEKLER.has(ad)),
+      B = {};
+    for (const ad of L) {
+      B[ad] = this.esyalar[ad];
+      delete this.esyalar[ad];
+    }
+    for (const ad of L) {
+      this.esyalar[ad] = B[ad];
+      this.esyaCik(true, ad);
+    }
+  }
+  // yer çıkana kadar odadan kalkar
+  beklet(ad) {
+    const e = this.esyalar[ad];
+    e.kok.removeFromParent();
+    delete this.esyalar[ad];
+    (this.bek ||= {})[ad] = e;
+    e.sil = e.git = e.b0 = null;
+    e.gordu = 0;
+    e.kotu = 0;
+    if (e.o) ((e.r /= e.o), (e.o = 1));
+  }
+  // bekleyenlerden biri: zemin görüldükçe çıkar
+  bekleyenCik() {
+    const L = Object.keys(this.bek || {});
+    if (!L.length) return false;
+    const ad = L[(this.bekSay = ((this.bekSay ?? -1) + 1) % L.length)],
+      e = this.bek[ad];
+    delete this.bek[ad];
+    e.p.copy(this.dunya(this.duzen(ad)));
+    this.esyalar[ad] = e;
+    this.esyaKok.add(e.kok);
+    this.esyaCik(true, ad);
+    if (this.esyalar[ad] !== e) return false;
+    if (!e.gordu) {
+      this.beklet(ad);
+      return false;
+    }
+    e.b0 = 0;
+    e.oG = null;
+    e.kok.position.copy(e.p);
+    e.kok.scale.setScalar(0.01);
+    return true;
   }
   koyYatak() {
     const r = max(this.en * 0.56, this.gen * 0.9, 0.2) * (yatan(this.id) ? 1 : this.id === "penguen" ? 1.3 : 0.8),
@@ -291,6 +345,7 @@ export class Evcil extends Canli {
     if (this.civ) this.civ.kok.visible = false;
     for (const ad in this.esyalar) this.esyalar[ad].kok.removeFromParent();
     this.esyalar = {};
+    this.bek = {};
     this.esyaKok.removeFromParent();
   }
   koyKap() {
@@ -357,6 +412,34 @@ export class Evcil extends Canli {
     const u = hypot(dx, dz) || 1e-3;
     return [e.r + pay - u, dx / u, dz / u];
   }
+  // eşyanın oturacağı yer gerçekten görülmüş boş zemin mi; bakanla arasında onu örten eşya var mı
+  gorulen(e, x, z) {
+    const H = this.cevre.harita?.();
+    if (!H) return true;
+    // seyrek ölçülmüş yerde tek boş kalan hücre çevresinden tamamlanır
+    const gor = (x, z) => {
+      const b = H.bak(x, z);
+      if (b !== 0.5) return b === 0;
+      return [0.08, -0.08].reduce((n, d) => n + (H.bak(x + d, z) === 0) + (H.bak(x, z + d) === 0), 0) > 2;
+    };
+    if (!gor(x, z) || this.cevre.yerGor?.(x, z, e.r) === false) return false;
+    let n = 0,
+      t = 0;
+    for (const [k, m] of [
+      [e.r * 0.5, 6],
+      [e.r * 0.92, 10],
+      [e.r + 0.05, 10],
+    ])
+      for (let i = 0; i < m; i++, t++) if (gor(x + sin((i / m) * TAU) * k, z + cos((i / m) * TAU) * k)) n++;
+    if (n < t * 0.86) return false;
+    const g = this.cevre.goz(),
+      u = hypot(x - g.x, z - g.z),
+      y = g.y - this.ev.y;
+    if (u < 0.5) return false;
+    for (let i = u - e.r - 0.05; i > 0.35; i -= 0.08)
+      if (H.bak(g.x + ((x - g.x) * i) / u, g.z + ((z - g.z) * i) / u, max(0, y * (1 - i / u))) === 1) return false;
+    return true;
+  }
   // yalnız odaya bakar: mobilyanın ya da duvarın içine giren, arkasında kalan yer uygun değildir
   duvarUygun(e, x, z) {
     const H = this.cevre.harita?.();
@@ -402,7 +485,7 @@ export class Evcil extends Canli {
         e.tutuk ||
         e.git ||
         e === this.suda ||
-        (ad === "tunek" && (this.ucuyor || this.tunekte?.esya === e)) || // üstünde kuş varken tünek kendiliğinden yer değiştirmez
+        (ad === "kutuk" && !hemen && (this.ucuyor || this.tunekte?.esya === e)) || // üstünde kuş varken kütük kendiliğinden yer değiştirmez
         (this.katKilit && ad === "basamak") ||
         (ad === "tunel" && this.oyunda === e) || // içinden geçerken altından kaymaz
         (this.h3.yatS > 0.2 && (ad === "yatak" || ad === "yuva"))
@@ -410,7 +493,11 @@ export class Evcil extends Canli {
         continue;
       const duvar = !(e.elle && H?.sabit),
         ic = hemen || !this.kul ? 0 : -0.02;
-      if (this.yerUygun(ad, e.p.x, e.p.z, duvar, ic)) continue;
+      if (this.yerUygun(ad, e.p.x, e.p.z, duvar, ic) && (e.gordu || !duvar || this.gorulen(e, e.p.x, e.p.z))) {
+        e.gordu = 1;
+        e.kotu = 0;
+        continue;
+      }
       let q = this.yerAra(ad, e.p.x, e.p.z, duvar);
       // yatak ya da havuz odaya sığmıyorsa küçülür
       const buyuk = ad === "yatak" || ad === "havuz";
@@ -427,11 +514,21 @@ export class Evcil extends Canli {
         } else {
           e.o = (e.o ?? 1) * 0.85;
           e.r *= 0.85;
-          if (this.yerUygun(ad, e.p.x, e.p.z, duvar, ic)) q = [e.p.x, e.p.z];
+          if (this.yerUygun(ad, e.p.x, e.p.z, duvar, ic) && this.gorulen(e, e.p.x, e.p.z)) q = [e.p.x, e.p.z];
         }
         q ||= this.yerAra(ad, e.p.x, e.p.z, duvar);
       }
-      if (!q || e.sil) continue;
+      if (e.sil || this.esyalar[ad] !== e) continue;
+      if (!q) {
+        // görülen boş zemin yok: yeni eşya çıkmaz; duran eşya mobilyanın içinde kaldıysa kalkar
+        if (!H || !BEKLER.has(ad) || this.kul === e || this.haric === ad) continue;
+        if (hemen) {
+          if (!e.gordu) this.beklet(ad);
+        } else if (!this.duvarUygun(e, e.p.x, e.p.z) && (e.kotu = (e.kotu || 0) + 1) > 2) e.sil = 2;
+        continue;
+      }
+      e.gordu = 1;
+      e.kotu = 0;
       if (hemen) {
         e.p.x = e.kok.position.x = q[0];
         e.p.z = e.kok.position.z = q[1];
@@ -451,7 +548,7 @@ export class Evcil extends Canli {
         const a = (i / n) * TAU + q,
           X = x + sin(a) * R,
           Z = z + cos(a) * R;
-        if (hypot(X - this.ev.x, Z - this.ev.z) < m && this.yerUygun(ad, X, Z, duvar, pay)) L.push([X, Z]);
+        if (hypot(X - this.ev.x, Z - this.ev.z) < m && this.yerUygun(ad, X, Z, duvar, pay) && this.gorulen(this.esyalar[ad], X, Z)) L.push([X, Z]);
       }
       if (L.length) return L.sort((a, b) => hypot(a[0] - this.ev.x, a[1] - this.ev.z) - hypot(b[0] - this.ev.x, b[1] - this.ev.z))[0];
     }
@@ -1008,6 +1105,10 @@ export class Evcil extends Canli {
       }
     }
     const e = this.esyalar[ad];
+    if (!e && ad !== "top") {
+      yield* this.gez();
+      return;
+    }
     if (!e) return;
     if (ad === "top") yield* this.topOyna(this.id === "kopek" ? 3 : 4);
     else if (ad === "havuz") yield* this.havuzOyna(e);
@@ -1396,7 +1497,7 @@ export class Evcil extends Canli {
   *uyu() {
     this.olay("durum");
     if (this.t < 1.5 && this.gor < 0.2) {
-      const e = this.esyalar.yatak,
+      const e = this.esyalar.yatak || { p: this.ev },
         m = this.yatOrta(),
         y = this.on + (PI / 2) * (this.id === "penguen" ? 0.3 : 0.8);
       this.yon = y;
@@ -1680,11 +1781,12 @@ export class Evcil extends Canli {
         yield* this.uyu();
         continue;
       }
-      if (c.kap.kalan > 0 && c.tok < 0.7) {
+      // kap ya da su yer bulamadığı için bekliyorsa yemeye kalkmaz (yoksa döngü hiç durmaz, sayfa donar)
+      if (c.kap.kalan > 0 && c.tok < 0.7 && this.esyalar.kap) {
         yield* this.ye();
         continue;
       }
-      if (c.sukap > 0 && c.su < 0.65) {
+      if (c.sukap > 0 && c.su < 0.65 && this.esyalar.su) {
         yield* this.ic();
         continue;
       }
@@ -1741,10 +1843,17 @@ export class Evcil extends Canli {
   }
   *gez(kat = zar(0.85, 1.15)) {
     const u = this.alan() * 0.85,
-      a = zar(0, TAU),
-      r = u * zar(0.3, 1);
-    let X = this.ev.x + sin(a) * r,
+      H = this.cevre.harita?.();
+    let X, Z;
+    // görülen boş zemine gider; birkaç denemede bulamazsa evine yakın kalır
+    for (let i = 0; i < 12; i++) {
+      const a = zar(0, TAU),
+        r = u * zar(0.3, 1) * (i < 8 ? 1 : 0.5);
+      X = this.ev.x + sin(a) * r;
       Z = this.ev.z + cos(a) * r;
+      if (!H || (H.bak(X, Z) === 0 && this.cevre.yerGor?.(X, Z, 0.1) !== false)) break;
+      if (i === 11) ((X = this.ev.x), (Z = this.ev.z));
+    }
     if (this.cevre.kisit2) [X, Z] = this.cevre.kisit2(X, Z, this.gen * 0.7 + 0.1);
     for (const e of this.engeller()) {
       const d = hypot(X - e.x, Z - e.z);
@@ -1753,13 +1862,14 @@ export class Evcil extends Canli {
         Z = e.z + ((Z - e.z) / (d || 1)) * (e.r + 0.1);
       }
     }
+    if (hypot(X - this.pos.x, Z - this.pos.z) < 0.08) yield* this.bekle(0.6);
     yield* this.yol(X, Z, kat);
     if (kat > 1.2) return;
     if (ihtimal(0.5)) yield* this.don(this.yandan(zar(0.4, 1.3)));
   }
   *otla() {
     const e = this.esyalar.kap;
-    if (this.can.kap.tur === "ot" && this.can.kap.kalan > 0.05 && ihtimal(0.5)) {
+    if (e && this.can.kap.tur === "ot" && this.can.kap.kalan > 0.05 && ihtimal(0.5)) {
       yield* this.yanas(e, this.kabaUz(e), "kap");
       this.h3.oyna("ye", 5);
       const t1 = this.t + 5;
@@ -1883,14 +1993,22 @@ export class Evcil extends Canli {
     if (t === "mama" || t === "ikram") {
       c.koy(ad);
       this.koyKap();
+      if (this.bek?.kap) this.olay("zeminAz");
       this.basla(sonra(this.kosYe("kap", () => this.ye())));
     } else if (t === "su") {
       c.suKoy();
       this.koySu();
+      if (this.bek?.su) this.olay("zeminAz");
       this.basla(sonra(this.kosYe("su", () => this.ic())));
     } else if (t === "oyuncak") {
       if (!c.oyuncak.includes(ad)) c.oyuncak.push(ad);
       if (!this.esyalar[ad]) this.koyOyuncak(ad);
+      if (this.bek?.[ad]) {
+        this.olay("zeminAz");
+        this.basla(sonra(this.sevin()));
+        this.olay("durum");
+        return true;
+      }
       this.basla(sonra(this.oyunOyna(ad)));
     } else if (t === "huner") {
       const q = (HUNER[this.id] || []).find((x) => x.ad === ad);
@@ -2329,7 +2447,7 @@ export class Evcil extends Canli {
         }
     } // duvarlar görülünce eşyalar önlerine alınır
     if (this.duzeldi && this.gor > 0.9 && (this.cikSay = (this.cikSay ?? 0) - dt) < 0) {
-      this.cikSay = 1.5;
+      this.cikSay = this.bekleyenCik() ? 0.5 : 1.5;
       this.esyaCik();
     }
     if (this.duzeldi)
@@ -2339,6 +2457,7 @@ export class Evcil extends Canli {
           // kaldırılan eşya küçülüp gider
           e.b0 = (e.b0 ?? 1) - dt * 2.6;
           if (e.b0 > 0) e.kok.scale.setScalar(max(0.01, e.b0 * (e.o ?? 1)));
+          else if (e.sil === 2) this.beklet(ad);
           else {
             e.kok.removeFromParent();
             delete this.esyalar[ad];

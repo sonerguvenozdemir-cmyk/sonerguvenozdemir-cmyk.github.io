@@ -383,6 +383,10 @@ export const KUMES = {
   },
   *yumurta(s) {
     const e = s.esyalar.yuva;
+    if (!e) {
+      s.olay("zeminAz"); // yuvaya görülen boş yer yok
+      return;
+    }
     if (!s.can.yuvada) yield* yumurtla(s, true);
     else yield* s.don(atan2(e.p.x - s.pos.x, e.p.z - s.pos.z), 1.5);
     yield* s.bekle(0.4);

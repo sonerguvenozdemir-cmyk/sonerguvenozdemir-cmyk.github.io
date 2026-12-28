@@ -1,5 +1,5 @@
 // Kartal: yüksek yerlere konan, uçan, balığını ayağıyla tutup yiyen oda sakini.
-// Konacak yer sırası: kişinin gösterdiği yer, telefonun ölçtüğü yüksek yüzey (TV üstü, raf, masa), hiçbiri yoksa odadaki tahta tünek.
+// Konacak yer sırası: kişinin gösterdiği yer, telefonun ölçtüğü yüksek yüzey (TV üstü, raf, masa), hiçbiri yoksa yer (yanında yatan alçak bir kütük).
 import * as T from "three";
 import { yum, yakla } from "./hayvan.js";
 import * as E from "./esya.js";
@@ -20,85 +20,91 @@ const mal = (c, r = 0.85, ek) => new T.MeshStandardMaterial({ color: c, roughnes
     a.castShadow = a.receiveShadow = true;
     return a;
   };
-// tahta tünek: kalın bir ağaç dalı, ayaklı. h: dalın üst yüzünün yüksekliği
-export function tunek(h = 0.72, b = 0.5) {
+// yatan kütük: kalın bir ağaç gövdesi parçası, bütün boyuyla yere oturur. L: boyu, R: yarıçapı
+export function kutuk(L = 0.62, R = 0.082) {
   const k = new T.Group(),
-    kabuk = mal("#7d5b3b", 0.95),
-    ic = mal("#c9a06c", 0.85),
-    R = 0.021;
-  k.add(ag(new T.CylinderGeometry(0.15, 0.165, 0.035, 36), mal("#a9764a", 0.8), 0, 0.0175, 0));
-  const egri = (P, r0, r1) => {
-    const c = new T.CatmullRomCurve3(P.map((p) => V(...p))),
-      g = new T.TubeGeometry(c, 28, 1, 12, false),
-      q = g.attributes.position,
-      n = 13,
-      p = V(),
-      o = V();
-    for (let i = 0; i < q.count; i++) {
-      const u = Math.floor(i / n) / 28;
-      c.getPointAt(u, o);
-      p.fromBufferAttribute(q, i)
-        .sub(o)
-        .multiplyScalar((r0 + (r1 - r0) * u) * (1 + 0.05 * sin(i * 2.7) * sin(u * 19)));
-      q.setXYZ(i, o.x + p.x, o.y + p.y, o.z + p.z);
-    }
-    g.computeVertexNormals();
-    return ag(g, kabuk);
-  };
-  k.add(
-    egri(
-      [
-        [0, 0.03, 0],
-        [0.012, h * 0.35, 0.008],
-        [-0.008, h * 0.7, -0.006],
-        [0, h - R, 0],
-      ],
-      0.032,
-      0.022,
-    ),
-  );
-  k.add(
-    egri(
-      [
-        [-b / 2, h - R + 0.012, 0],
-        [-b * 0.22, h - R, 0.002],
-        [b * 0.2, h - R, -0.002],
-        [b / 2, h - R + 0.018, 0],
-      ],
-      R * 1.05,
-      R * 0.92,
-    ),
-  );
+    N = 72,
+    M = 44,
+    g = new T.CylinderGeometry(R, R, L, N, M, true),
+    q = g.attributes.position,
+    C = new Float32Array(q.count * 3),
+    c = new T.Color(),
+    c1 = new T.Color("#4f3b2a"),
+    c2 = new T.Color("#8a6d50"),
+    c3 = new T.Color("#7c7f58"),
+    // kabuğun boyuna çatlakları: açıya göre dişli, boyda kıvrılır; çevrede kapanır
+    cat = (a, y) => {
+      const w = a + 0.1 * sin(y * 23) + 0.06 * sin(y * 51 + 2 * a);
+      return 0.5 * abs(sin(w * 9 + 1.3 * sin(y * 17))) + 0.3 * abs(sin(w * 16 + 2 * sin(y * 29 + 1))) + 0.2 * (0.5 + 0.5 * sin(w * 5 + y * 90 + sin(w * 11) * 2));
+    },
+    // gövde düz silindir değildir: boğumlu, hafif yassı
+    boy = (a, y) => 1 + 0.035 * sin(a * 2 + 0.6) + 0.03 * sin(y * 11 + 0.8) + 0.05 * exp(-(((y - 0.1) / 0.05) ** 2)) * max(0, cos(a - 1)) - 0.05 * (y / L);
+  for (let i = 0; i < q.count; i++) {
+    const a = atan2(q.getZ(i), q.getX(i)),
+      y = q.getY(i),
+      d = cat(a, y),
+      r = R * (boy(a, y) - 0.07 * (1 - d) ** 2);
+    q.setX(i, cos(a) * r);
+    q.setZ(i, sin(a) * r);
+    c.copy(c1).lerp(c2, min(1, d * 1.15));
+    c.lerp(c3, 0.35 * max(0, sin(a * 1.5 + y * 7) - 0.35)); // yosun
+    c.toArray(C, i * 3);
+  }
+  g.setAttribute("color", new T.BufferAttribute(C, 3));
+  g.computeVertexNormals();
+  // dikişte normal birleşsin
+  const n = g.attributes.normal;
+  for (let j = 0; j <= M; j++) {
+    const a = j * (N + 1),
+      b = a + N,
+      v = V().fromBufferAttribute(n, a).add(V().fromBufferAttribute(n, b)).normalize();
+    n.setXYZ(a, v.x, v.y, v.z);
+    n.setXYZ(b, v.x, v.y, v.z);
+  }
+  const govde = new T.Group(),
+    kabuk = mal("#ffffff", 0.96, { vertexColors: true });
+  govde.add(ag(g, kabuk));
+  // kesik uçlar: halkalı açık renk odun
   for (const s of [-1, 1]) {
-    const a = ag(new T.CylinderGeometry(R * 1.04, R * 1.04, 0.006, 16), ic, (s * b) / 2, h - R + (s > 0 ? 0.018 : 0.012), 0);
-    a.rotation.z = PI / 2;
-    k.add(a);
+    const h = 14,
+      u = new T.RingGeometry(0.0001, 1, N, h),
+      p = u.attributes.position,
+      K = new Float32Array(p.count * 3),
+      o1 = new T.Color("#d8b98c"),
+      o2 = new T.Color("#a97f52");
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        y = p.getY(i),
+        r = hypot(x, y),
+        a = atan2(y, x),
+        e = R * (boy(a, (s * L) / 2) - 0.07 * (1 - cat(a, (s * L) / 2)) ** 2) * 0.998;
+      p.setXYZ(i, cos(a) * r * e, (s * L) / 2, sin(a) * r * e);
+      c.copy(o1).lerp(o2, (0.35 + 0.35 * sin(r * 44 + 0.6 * sin(a * 3))) * (0.4 + 0.6 * r));
+      if (r > 0.95) c.copy(c1);
+      const ca = exp(-((sar(a - 0.7 * s) / 0.05) ** 2)) * r; // kuruma çatlağı
+      c.lerp(c1, 0.6 * ca);
+      c.toArray(K, i * 3);
+    }
+    u.setAttribute("color", new T.BufferAttribute(K, 3));
+    if (s > 0) {
+      const t = u.index;
+      for (let i = 0; i < t.count; i += 3) {
+        const w = t.getX(i);
+        t.setX(i, t.getX(i + 1));
+        t.setX(i + 1, w);
+      }
+    }
+    u.computeVertexNormals();
+    govde.add(ag(u, mal("#ffffff", 0.9, { vertexColors: true, side: T.DoubleSide })));
   }
-  // küçük yan dal ve iki yaprak
-  k.add(
-    egri(
-      [
-        [0, h * 0.62, 0],
-        [0.05, h * 0.7, 0.03],
-        [0.1, h * 0.74, 0.035],
-      ],
-      0.01,
-      0.005,
-    ),
-  );
-  const y = new T.Shape();
-  y.moveTo(0, 0);
-  y.quadraticCurveTo(0.024, 0.03, 0, 0.075);
-  y.quadraticCurveTo(-0.024, 0.03, 0, 0);
-  for (const [r, x, yy] of [
-    [-0.9, 0.1, 0.74],
-    [-2, 0.075, 0.725],
-  ]) {
-    const a = ag(new T.ShapeGeometry(y, 6), mal("#5f9a35", 0.8, { side: T.DoubleSide }), x, h * yy, 0.035);
-    a.rotation.set(0.4, 0.3, r);
-    k.add(a);
-  }
-  return { kok: k, ad: "tunek", r: 0.165, h };
+  // kırık dal kökü
+  const b = ag(new T.CylinderGeometry(0.017, 0.026, 0.06, 14, 1), mal("#6b523b", 0.95), R * 0.62, 0.1, R * 0.82);
+  b.rotation.set(1.15, 0, -0.5);
+  govde.add(b);
+  govde.rotation.z = PI / 2;
+  govde.position.y = R * 0.955; // ağırlığıyla zemine oturur, altında boşluk kalmaz
+  k.add(govde);
+  return { kok: k, ad: "kutuk", r: L / 2, h: R * 1.93, L, R, iz: [L * 1.8, R * 5] };
 }
 const balikYap = (r) => {
   const y = E.yemKabi("balik", r, 0).kok.children.at(-1).children[0],
@@ -195,47 +201,69 @@ export const kartalSinif = (Evcil) =>
     duzen(ad) {
       return (
         this.can.yer[ad] ||
-        { tunek: [-0.66, -0.2], kap: [-0.42, 0.42], su: [0.5, 0.36], top: [0.05, 0.62], havuz: [0.78, -0.42] }[ad] ||
+        { kutuk: [-0.62, -0.28], kap: [-0.42, 0.42], su: [0.5, 0.36], top: [0.05, 0.62], havuz: [0.78, -0.42] }[ad] ||
         super.duzen(ad)
       );
     }
     kur() {
       this.koyKap();
       this.koySu();
-      this.koyEsya("tunek", tunek(0.72), 0.25);
       for (const o of this.can.oyuncak) this.koyOyuncak(o);
+      this.koyEsya("kutuk", kutuk(), 0.3);
+      this.yokT = 0;
+      if (this.cevre.harita?.()) this.beklet("kutuk"); // konacak gerçek bir eşya aranırken bekler
+      this.cikar();
     }
-    // ölçemeyen telefonda koltuğun yalnız dibi görünür: tünek görünen zeminin arkasında kaldıysa açık yere alınır
-    esyaCik() {
-      super.esyaCik();
-      const H = this.cevre.harita?.(),
-        e = this.esyalar.tunek;
-      if (!H || !e || e.elle || e.git || this.cevre.kip?.() !== "video") return;
-      const g = this.cevre.goz(),
-        gorunur = (x, z) => {
-          const u = hypot(x - g.x, z - g.z);
-          for (let i = 0.6; i < u; i += 0.07) if (H.bak(g.x + ((x - g.x) * i) / u, g.z + ((z - g.z) * i) / u) === 1) return false;
-          return true;
-        };
-      if (gorunur(e.p.x, e.p.z)) return;
-      const bas = (x, z) =>
-          hypot(x - this.ev.x, z - this.ev.z) > 0.42 &&
-          hypot(x - g.x, z - g.z) > 1 &&
-          Object.entries(this.esyalar).every(([k, q]) => k === "tunek" || k === "top" || hypot(q.p.x - x, q.p.z - z) > q.r + 0.2) &&
-          gorunur(x, z),
-        q = H.enYakin(this.ev.x, this.ev.z, 0.2, 1.5, bas);
-      if (q) e.git = [q.x, q.z];
+    // kütük yalnız odada konacak gerçek bir yer bulunamayınca çıkar; bulununca kalkar
+    kutukBak(dt) {
+      if (!this.cevre.harita?.()) return;
+      this.yokT = this.gercekYer() ? 0 : (this.yokT || 0) + dt;
+      const e = this.esyalar.kutuk,
+        t = this.tunekte;
+      if (e && !e.sil && !e.tutuk && !e.elle && t && !t.esya && !this.ucuyor && !this.yokT) e.sil = 2;
+    }
+    bekleyenCik() {
+      const k = this.bek?.kutuk;
+      if (k && (this.yokT || 0) < 7) {
+        delete this.bek.kutuk;
+        const r = super.bekleyenCik();
+        this.bek.kutuk = k;
+        return r;
+      }
+      return super.bekleyenCik();
     }
     engeller(haric) {
       const L = super.engeller(haric),
-        e = this.esyalar.tunek;
-      if (e && haric !== "tunek") L.push({ x: e.p.x, z: e.p.z, r: e.r + 0.12 });
+        e = this.esyalar.kutuk;
+      if (e && haric !== "kutuk") {
+        // yatan kütük: boyunca üç daire
+        const y = this.on + e.don;
+        for (const u of [-0.2, 0, 0.2]) L.push({ x: e.p.x + cos(y) * u, z: e.p.z - sin(y) * u, r: e.R + 0.13 });
+      }
       return L;
     }
     /* -- nereye konacak -- */
-    tunekYer() {
-      const e = this.esyalar.tunek;
-      return e && { x: e.p.x, z: e.p.z, y: e.h, yon: this.on + e.don, ince: true, esya: e };
+    kutukYer() {
+      const e = this.esyalar.kutuk;
+      return e && !e.sil && !e.git && !e.tutuk ? { x: e.p.x, z: e.p.z, y: e.h, yon: this.on + e.don, ince: false, esya: e } : null;
+    }
+    // konacak yüksek yer yoksa zemin: görülen, boş, bakana göre açıkta bir yer. yerdeyse olduğu yer iyidir
+    zeminYer() {
+      if (!this.tunekte && !this.ucuyor) return { x: this.pos.x, z: this.pos.z, y: 0, yer: true, burada: true, yon: null };
+      const H = this.cevre.harita?.(),
+        E = this.engeller(),
+        r = 0.2 * this.olc + 0.04,
+        a = zar(0, TAU),
+        bos = (x, z) => E.every((e) => hypot(x - e.x, z - e.z) > e.r + 0.05);
+      let q = null;
+      for (let i = 0; i < 16 && !q; i++) {
+        const u = zar(0.1, 0.45),
+          x = this.ev.x + sin(a + i * 2.4) * u,
+          z = this.ev.z + cos(a + i * 2.4) * u;
+        if (bos(x, z) && (!H || (H.bak(x, z) === 0 && !H.kapali(x, z, r))) && this.cevre.yerGor?.(x, z, r) !== false) q = { x, z };
+      }
+      q ||= (H && H.enYakin(this.ev.x, this.ev.z, r, 1.2, bos)) || this.ev;
+      return { x: q.x, z: q.z, y: 0, yer: true, ince: false, yon: null };
     }
     yerDunya(L) {
       const p = this.dunya([L[0], L[1]]);
@@ -244,24 +272,87 @@ export const kartalSinif = (Evcil) =>
     olculen_() {
       if (this.yL && this.t - this.yLt < 1.5) return this.yL;
       this.yLt = this.t;
-      const L = this.cevre.yuksek?.() || [],
-        s = this.can.yer.tun;
+      const L = [];
+      for (const q of this.cevre.yuksek?.() || []) if (this.oturur(q)) L.push(q);
+      const s = this.can.yer.tun;
       // önceki gelişte konduğu yükseklik ve yön öne alınır
       if (s) {
         const q = this.yerDunya(s);
-        L.sort((a, b) => hypot(a.x - q.x, a.z - q.z, (a.y - q.y) * 2) - hypot(b.x - q.x, b.z - q.z, (b.y - q.y) * 2));
+        const u = (a) => hypot(a.x - q.x, a.z - q.z, (a.y - q.y) * 2);
+        L.sort((a, b) => (u(a) < 0.5 ? u(a) - 9 : 0) - (u(b) < 0.5 ? u(b) - 9 : 0));
       }
       return (this.yL = L);
+    }
+    // tanınan eşyanın üst kenarı görüntüde bulunduysa pençeler oraya oturur; bulunamadıysa oraya konulmaz
+    oturur(q) {
+      if (q.olcu || !this.cevre.kenar) return true;
+      const K = (this.kenarL ||= []),
+        y = this.cevre.kenar(q);
+      let e = K.find((k) => k.tur === q.tur && hypot(k.x - q.x, k.z - q.z) < 0.5);
+      if (!e) K.push((e = { tur: q.tur, n: 0 }));
+      e.x = q.x;
+      e.z = q.z;
+      if (y === null || (y != null && abs(y - q.y) > 0.4)) e.n = max(0, e.n - 1);
+      else if (y != null) {
+        const f = y - (e.y ?? y);
+        // iki bakış birbirini tutmuyorsa baştan sayar
+        e.n = abs(f) > 0.12 ? 1 : min(6, e.n + 1);
+        e.y = abs(f) > 0.12 ? y : (e.y ?? y) + f * 0.4;
+        e.t = this.t;
+      }
+      if (e.n < 2) return false;
+      q.y = e.y;
+      return true;
+    }
+    // televizyonun arkasına sarkan kuyruk ekranın önünde görünmez: kenarın altına yalnız derinlik yazan ince bir levha durur
+    ort(t) {
+      const v = !!t?.ince && !t.esya;
+      if (!v && !this.perde) return;
+      if (!this.perde) {
+        this.perde = new T.Mesh(new T.BoxGeometry(0.9, 0.5, 0.012).translate(0, -0.25, 0), new T.MeshBasicMaterial({ colorWrite: false }));
+        this.perde.renderOrder = -8;
+        this.perde.userData.ort = 1;
+        this.esyaKok.add(this.perde);
+      }
+      const p = this.perde;
+      p.visible = v;
+      if (!v) return;
+      p.position.set(t.x - sin(t.yon) * 0.012, this.ev.y + t.y - 0.006, t.z - cos(t.yon) * 0.012);
+      p.rotation.y = t.yon;
+    }
+    konum(p, on) {
+      super.konum(p, on);
+      this.perde = null;
+    }
+    // konmuşken de görüntüyle birlikte kalır: kenar kayarsa pençeler yavaşça onu izler
+    kenarIzle(dt) {
+      const t = this.tunekte;
+      if (!t?.tur || t.olcu || !this.cevre.kenar) return;
+      if ((this.keT = (this.keT ?? 0) - dt) < 0) {
+        this.keT = 0.7;
+        const y = this.cevre.kenar(t);
+        if (y != null && abs(y - t.y) < 0.3) t.hy = (t.hy ?? t.y) + (y - (t.hy ?? t.y)) * 0.5;
+      }
+      if (t.hy != null && abs(t.hy - t.y) > 0.004) {
+        const f = max(-0.12 * dt, min(0.12 * dt, t.hy - t.y));
+        t.y += f;
+        this.kat += f;
+        this.golgeY = t.y;
+      }
     }
     gercekYer() {
       if (this.secilen) return this.secilen;
       const k = this.cevre.kip?.();
-      if (k !== "resim") return this.olculen_()[0] || null; // ölçemeyen telefonda yalnız tanınan televizyon
+      if (k !== "resim") return this.olculen_()[0] || null; // ölçemeyen telefonda yalnız tanınan eşyanın üstü
       if (k === "resim" && this.can.yer.tunr) return (this.secilen = this.yerDunya(this.can.yer.tunr));
       return null;
     }
     konak() {
-      return this.gercekYer() || this.tunekYer();
+      return this.gercekYer() || (this.kutukta() ? this.kutukYer() : null) || this.zeminYer();
+    }
+    // kütük bir uğrak yeridir: kimi zaman üstüne çıkar, çoğu zaman yerde durur
+    kutukta() {
+      return this.tunekte?.esya || ihtimal(0.4);
     }
     yazYer(q) {
       const p = this.yerel(q),
@@ -320,6 +411,20 @@ export const kartalSinif = (Evcil) =>
         // ince kenara yandan yaklaşır: gagası arkadaki duvara girmez
         d = son.yon + (son.ince ? (f < 0 ? -1 : 1) * max(0.8, abs(f)) : f * 0.8);
       } else d = atan2(c.x - b.x, c.z - b.z);
+      // yere inerken görülmüş boş zeminin üstünden alçalır: koltuğun içinden geçmez
+      if (son.yer && H) {
+        const d0 = d;
+        let en = -1;
+        for (const f of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.7, -1.7, 2.2, -2.2, 3]) {
+          let n = 0;
+          for (const u of [0.2, 0.4, 0.6, 0.8]) {
+            if (H.bak(b.x + sin(d0 + f) * u, b.z + cos(d0 + f) * u) !== 0 || H.kapali(b.x + sin(d0 + f) * u, b.z + cos(d0 + f) * u, 0.14)) break;
+            n++;
+          }
+          if (n > en) ((en = n), (d = d0 + f));
+          if (n > 3) break;
+        }
+      }
       const ya = min(0.5, max(0.22, uz * 0.4)),
         A = V(b.x + sin(d) * ya, b.y - (son.yer ? -0.16 : 0.07), b.z + cos(d) * ya);
       let y = [];
@@ -335,6 +440,11 @@ export const kartalSinif = (Evcil) =>
       }
       if (hypot(A.x - P.at(-1).x, A.z - P.at(-1).z) > 0.2) {
         if (y.length === 0 && uz > 1) P.push(V((c.x + A.x) / 2, seyir, (c.z + A.z) / 2));
+        if (son.yer) {
+          const X = b.x + sin(d) * 0.85,
+            Z = b.z + cos(d) * 0.85;
+          if (hypot(X - P.at(-1).x, Z - P.at(-1).z) > 0.3) P.push(V(X, max(0.62, b.y + 0.42), Z));
+        }
         P.push(A);
       }
       P.push(b.clone());
@@ -386,6 +496,7 @@ export const kartalSinif = (Evcil) =>
       const h = this.h3,
         u = h.kus,
         o = this.olc;
+      if (!q || (q.burada && !this.ucuyor)) return;
       if (!this.ucuyor && this.ayni(q, this.tunekte)) return;
       if (q.ince && !q.esya && q.yon != null) q.duv = this.arkaDar(q);
       const dik = q.yer ? 34 : q.ince ? (!q.esya && this.arkaDar(q) ? 72 : 52) : 34;
@@ -554,7 +665,7 @@ export const kartalSinif = (Evcil) =>
         a = atan2(this.pos.x - x, this.pos.z - z);
       let X = x + sin(a) * uz,
         Z = z + cos(a) * uz;
-      // tüneğin ya da kabın üstüne inmez
+      // kütüğün ya da kabın üstüne inmez
       for (let i = 0; i < 12; i++) {
         const e = [...this.engeller()].find((e) => hypot(X - e.x, Z - e.z) < e.r);
         if (!e && !H?.kapali(X, Z, 0.2)) break;
@@ -608,7 +719,22 @@ export const kartalSinif = (Evcil) =>
         L.push([x, z]);
       }
       this.ugra = L;
-      const q = yer || this.konak();
+      let q = yer || this.konak();
+      if (q.burada) {
+        // yerden kalkıp bir tur atar, yakınına alçalarak iner
+        const e = this.engeller(),
+          r = 0.2 * this.olc + 0.04;
+        q = { x: this.ev.x, z: this.ev.z, y: 0, yer: true, ince: false, yon: null };
+        for (let i = 0; i < 12; i++) {
+          const x = this.ev.x + zar(-0.35, 0.35),
+            z = this.ev.z + zar(-0.35, 0.35);
+          if (e.every((k) => hypot(x - k.x, z - k.z) > k.r) && !H?.kapali(x, z, r) && this.cevre.yerGor?.(x, z, r) !== false) {
+            q.x = x;
+            q.z = z;
+            break;
+          }
+        }
+      }
       if (this.ayni(q, this.tunekte)) {
         // aynı yere dönecekse uçuş yine baştan sona sürer
         this.tunekte = { ...this.tunekte, x: 99 };
@@ -921,7 +1047,7 @@ export const kartalSinif = (Evcil) =>
       const t1 = this.t + s;
       while (this.t < t1) yield* this.bosta();
     }
-    // tünekte oyalanır: bakınır, tüylerini düzeltir, silkinir, gerinir, seslenir
+    // oyalanır: bakınır, tüylerini düzeltir, silkinir, gerinir, seslenir
     *bosta() {
       let a = sec(["bak", "bak", "temizle", "temizle", "silkin", "gerin", "tekKanat", "havalandir", "basSalla", "bekle", "seslen", "bakis"]);
       if (a === this.sonB) a = "bak";
@@ -972,6 +1098,19 @@ export const kartalSinif = (Evcil) =>
     oturt(q) {
       const u = this.h3.kus;
       this.pos.set(q.x, this.ev.y, q.z);
+      if (q.yer) {
+        // yerde duruyor
+        this.yon = this.bakis() + 0.5;
+        this.kat = this.katTut = 0;
+        this.katKilit = this.duvarsiz = false;
+        this.tunekte = null;
+        u.dik = 34;
+        u.kavra = 0;
+        this.yerles();
+        u.hemen();
+        this.gor = max(this.gor, 0.01);
+        return;
+      }
       this.yon = q.esya ? this.bakis() + 0.5 : q.yon;
       this.kat = q.y;
       this.katKilit = true;
@@ -980,7 +1119,7 @@ export const kartalSinif = (Evcil) =>
       this.duvarsiz = true;
       this.golgeY = q.esya ? 0 : q.y;
       this.golgeDar = q.ince;
-      u.dik = q.ince ? (q.esya ? 52 : this.arkaDar(q) ? 72 : 52) : 34;
+      u.dik = q.ince ? (this.arkaDar(q) ? 72 : 52) : 34;
       u.kavra = q.ince ? 1 : 0;
       this.yerles();
       u.hemen();
@@ -1071,7 +1210,25 @@ export const kartalSinif = (Evcil) =>
           yield* this.iste(ne);
           continue;
         }
-        // yüksekte çok, yerde az durur; ara sıra bir tur uçar
+        // yüksekte çok, yerde az durur; konacak yer yoksa yerde yaşar: gezinir, tüylerini düzeltir, ara sıra alçaktan uçar
+        if (!this.tunekte && !this.gercekYer()) {
+          const L = ["bosta", "bosta", "gez", "gez", "tur"];
+          if (this.kutukYer()) L.push("kutuk");
+          if (c.nese < 0.9) L.push("oyun");
+          let i = sec(L);
+          if (i === this.sonIs) i = i === "bosta" ? "gez" : "bosta";
+          this.sonIs = i;
+          if (i === "gez") {
+            yield* this.gez();
+            yield* this.bosta();
+          } else if (i === "tur") yield* this.turAt(this.kutukYer() && ihtimal(0.3) ? this.kutukYer() : null);
+          else if (i === "kutuk") {
+            yield* this.konYere(this.kutukYer());
+            yield* this.dinlenBurada(zar(10, 22));
+          } else if (i === "oyun") yield* this.oyunOyna(sec(c.oyuncak));
+          else yield* this.bosta();
+          continue;
+        }
         if (!this.tunekte) {
           this.yerSay = (this.yerSay || 0) + 1;
           if (this.yerSay > 2 || ihtimal(0.4)) {
@@ -1084,6 +1241,10 @@ export const kartalSinif = (Evcil) =>
           continue;
         }
         const g = this.gercekYer();
+        if (this.tunekte.esya && !g && ihtimal(0.35)) {
+          yield* this.gez();
+          continue;
+        }
         if (g && (this.tunekte.esya || (g.tv && !this.tunekte.tv && !this.ayni(g, this.tunekte)))) {
           // televizyonun ya da dolabın üstü bulundu: oraya geçer
           yield* this.konYere(g);
@@ -1161,12 +1322,12 @@ export const kartalSinif = (Evcil) =>
       return n;
     }
     esyaDokun(ad) {
-      if (ad !== "tunek") return super.esyaDokun(ad);
+      if (ad !== "kutuk") return super.esyaDokun(ad);
       if (this.can.uyuyor) return;
       const s = this;
       this.basla(
         (function* () {
-          yield* s.konYere(s.tunekYer());
+          yield* s.konYere(s.kutukYer());
           yield* s.ot();
           yield* s.dinlenBurada(8);
           yield* s.yasa();
@@ -1202,7 +1363,7 @@ export const kartalSinif = (Evcil) =>
       const u = this.h3.kus,
         t = this.tunekte;
       if (t?.esya) {
-        // tünek sürüklenirse kartal da onunla gider
+        // kütük sürüklenirse kartal da onunla gider
         const x = t.esya.p.x - this.pos.x,
           z = t.esya.p.z - this.pos.z;
         this.pos.x += x;
@@ -1217,13 +1378,16 @@ export const kartalSinif = (Evcil) =>
       }
       // havuzda kuyruğunu kenardan yukarı kaldırır
       u.kuyEk = this.suda ? -48 : 0;
+      this.kenarIzle(dt);
+      this.kutukBak(dt);
+      this.ort(t);
       const kq = t || (this.ucuyor && this.konQ);
       u.kenar = kq?.ince ? this.kenarYon(kq) : null;
       this.duvarKanat(t);
       if (t?.ince) {
         // kenar boyunca duruyorsa kuyruğu üstünde kalsın diye daha yatık durur
         const y = this.yon - u.kenar;
-        u.dik = this.yanDik(t.esya ? 52 : (t.dik ??= this.arkaDar(t) ? 72 : 52), y);
+        u.dik = this.yanDik((t.dik ??= this.arkaDar(t) ? 72 : 52), y);
       }
       if (u.kenar != null) u.kuyEk = -16 * sin(this.yon - u.kenar) ** 2;
       if (!this.tunekte && !this.ucuyor) u.dik = this.suda ? 22 : 34;

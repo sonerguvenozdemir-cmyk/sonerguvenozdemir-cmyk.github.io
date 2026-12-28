@@ -604,6 +604,10 @@ export const ISCI = {
       e = saksiKur(s, true);
       yield* s.bekle(0.7);
     }
+    if (!s.esyalar.cicek) {
+      s.olay("zeminAz"); // saksıya görülen boş yer yok
+      return;
+    }
     if (c.sukap < 0.15) {
       c.suKoy();
       s.koySu();
@@ -611,6 +615,10 @@ export const ISCI = {
     }
     const z = sqrt(s.olc),
       su = s.esyalar.su;
+    if (!su) {
+      s.olay("zeminAz");
+      return;
+    }
     // su kabından hortumuna su çeker
     yield* s.yanas(su, s.agizZ, "su");
     yield* s.oyna("cek", 3 * z);

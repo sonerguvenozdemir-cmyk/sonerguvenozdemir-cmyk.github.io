@@ -67,7 +67,7 @@ export function paketAc(t, an = Date.now()) {
           // kartalın konduğu yüksek yer: sağ, ön, yükseklik, baktığı yön, ince kenar mı
           if ([x, z, y, a].every(Number.isFinite))
             can.yer[ad] = [sayi(x / 1000, -5, 5, 0), sayi(z / 1000, -5, 5, 0), sayi(y / 1000, 0.25, 2.4, 1), sayi(a / 1000, -7, 7, 0), ince ? 1 : 0];
-        } else if (["kap", "su", "yatak", "top", "havuz", "basamak", "tunel", "tunek"].includes(ad) && Number.isFinite(x) && Number.isFinite(z))
+        } else if (["kap", "su", "yatak", "top", "havuz", "basamak", "tunel", "kutuk"].includes(ad) && Number.isFinite(x) && Number.isFinite(z))
           can.yer[ad] = [sayi(x / 1000, -3, 3, 0), sayi(z / 1000, -3, 3, 0)];
     if ([0, 1, 2, 3].includes(d[17])) can.ortu = d[17];
     const resim =
