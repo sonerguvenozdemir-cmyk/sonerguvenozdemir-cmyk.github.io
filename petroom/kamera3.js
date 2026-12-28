@@ -1095,6 +1095,18 @@ export class Kamera {
     Object.assign(this, { kap, tuval, video, soz, bitti, duzeGecti });
     this.sesCal = cal;
     this.sesAgiz = agiz;
+    // ekran kartı bellek yüzünden çizimi keserse three.js geri gelince kendisi sürer; birkaç saniyede gelmezse kişi hayvansız görüntüye bakıp kalmasın
+    let cizT = 0;
+    tuval?.addEventListener?.("webglcontextlost", (e) => {
+      e.preventDefault();
+      clearTimeout(cizT);
+      cizT = setTimeout(() => ((cizT = 0), this.acik && this.soz("cizim")), 4000);
+    });
+    tuval?.addEventListener?.("webglcontextrestored", () => {
+      if (!cizT && this.acik) this.dondu();
+      clearTimeout(cizT);
+      cizT = 0;
+    });
     this.oda = { der: { value: BOSD() }, derM: { value: new T.Matrix4() }, derB: { value: new T.Vector3() }, derG: { value: 1 } };
     this.s = new T.Scene();
     this.kam = new T.PerspectiveCamera(62, 1, 0.02, 40);
@@ -1334,7 +1346,8 @@ export class Kamera {
     this.model = null;
     this.olcT = this.gorT = this.izT = this.itT = 0;
     this.yelpaze = [];
-    this.saat = 0;
+    this.saat = this.takB = this.gizB = this.yarT = 0;
+    this.cikDene = -99;
     if (this.bekci) ((this.bekci.N = new Nesneler({ kayar: !xr })), (this.bekci.Y = null));
     else
       this.bekci = new Bekci({
@@ -1351,18 +1364,20 @@ export class Kamera {
   gozKur() {
     this.gozcu?.kapat?.();
     this.gozcu = null;
-    const no = (this.gozNo = (this.gozNo || 0) + 1);
+    this.gozNo = (this.gozNo || 0) + 1;
     this.gozDurum = "yukleniyor";
     this.gozMesgul = false;
     this.gozT = 0.5; // yön algılayıcısının ilk sözü beklenir
     this.gozHata = 0;
+    // göz hâlâ inerken kapatılıp yeniden açıldıysa süren açılış beklenir: 14 MB ikinci kez inmez, iki işçi birden çalışmaz
+    if (this.gozAcan) return;
     this.gozYol = 0;
-    const ilerle = (v) => {
-      if (no === this.gozNo) this.gozYol = v;
-    };
+    const ilerle = (v) => (this.gozYol = v),
+      bekler = () => ((this.gozAcan = false), this.acik && this.gozDurum === "yukleniyor");
+    this.gozAcan = true;
     (this.odaci ? this.odaci() : ikiGozAc(() => odaciAc({ ilerle }))).then(
       (m) => {
-        if (no !== this.gozNo || !this.acik) return m?.kapat?.();
+        if (!bekler()) return m?.kapat?.();
         if (!m || m.yok) this.gozDurum = "yok";
         else {
           this.gozcu = m;
@@ -1380,7 +1395,7 @@ export class Kamera {
         };
       },
       () => {
-        if (no === this.gozNo) this.gozDurum = "yok";
+        if (bekler()) this.gozDurum = "yok";
       },
     );
   }
@@ -1545,7 +1560,23 @@ export class Kamera {
     this.xrTers = !this.xrTers;
     return true;
   }
+  // parmakla gösterilen yerin çevresinde gözün yatak, masa dediği noktalar zemin olur; yoksa hayvan orada parça parça örtülür
+  parmakYer(g) {
+    const H = this.harita,
+      [X, Z] = H.parmak,
+      y = H.zemin - g.goz.y;
+    for (let j = 0, i = 0; j < g.h; j++)
+      for (let k = 0; k < g.w; k++, i++) {
+        const s = g.S[i];
+        if (s === 1 || s === 3 || (s > 8 && s < 11)) continue; // koltuk, kişi, hayvan kalır
+        const d = g.isin((k + 0.5) / g.w, (j + 0.5) / g.h);
+        if (d.y > -0.05) continue;
+        const t = y / d.y;
+        if (hypot(g.goz.x + d.x * t - X, g.goz.z + d.z * t - Z) < 0.9) ((g.S[i] = 1), (g.G[i] = 200));
+      }
+  }
   goruldu(g) {
+    if (this.harita.parmak && this.harita.zemin != null) this.parmakYer(g);
     const H = this.harita,
       m = gozTemizle(g, g.isin);
     g.M = m.M;
@@ -1648,7 +1679,7 @@ export class Kamera {
       { en, gen, S } = this.tamBoy(c),
       B = this.ekranBak(),
       alan = bosAlan(H, this.goz_),
-      dene = (s, dar) =>
+      dene = (s, dar, tam = 1) =>
         konBul(H, {
           goz: this.goz_,
           bak: atan2(d.x, d.z),
@@ -1661,7 +1692,7 @@ export class Kamera {
           enAz: t > 3.8 ? 0.62 : 0.8, // aşağı bakan telefonda boş yer ayak dibinde olabilir
           dolu,
           ideal: max(1.25, min(2.4, 1 + max(en, S) * s * 1.1)),
-          gorunur: (x, z) => this.ekranaSigar(B, x, z, en * s * (t > 3.8 ? 0.65 : 1), S * s, t > 3.2), // dar yerde yüzü ya da yarım yanı dönük durur
+          gorunur: (x, z) => this.ekranaSigar(B, x, z, en * s * tam, S * s, t > 3.2), // dar yerde yüzü ya da yarım yanı dönük durur
         }),
       dolu = this.esyaIzi();
     // en büyük boydan başlanır; ilk saniyelerde görülen yer daha açılabilir, çok küçülmek için beklenir
@@ -1671,11 +1702,13 @@ export class Kamera {
       const p = dene(s, 0);
       if (p && (!erken || p.ac > max(en, gen) * s * 0.5 + 0.2)) return { ...p, s };
     }
+    // önce yan dönünce de bütün gövdesi ekrana sığan (daha küçük) boy denenir, yüzü dönük sığması ancak sonra yeter
     if (t > 2.3)
-      for (const s of t > 3.2 ? this.darOlcek(L, en) : L.slice(-3)) {
-        const p = dene(s, t > 4 ? 2 : 1);
-        if (p) return { ...p, s };
-      }
+      for (const tam of t > 3.8 ? [1, 0.65] : [1])
+        for (const s of t > 3.2 ? this.darOlcek(L, en) : L.slice(-3)) {
+          const p = dene(s, t > 4 ? 2 : 1, tam);
+          if (p) return { ...p, s };
+        }
     // sığacak yer henüz görülmediyse en geniş boşluğun yanı söylenir: o yana dönünce gerisi de görülür
     if (t > 2.4) {
       const r = max(gen * 0.5, en * 0.2) * L.at(-1) + (t > 4 ? 0.03 : 0.08);
@@ -1715,10 +1748,11 @@ export class Kamera {
       .filter((n) => !n.oynar && !n.tahmin && !n.asili)
       .map((n) => {
         const pay = n.ad === "dining table" ? 0.06 : 0.12;
-        return { x: n.x, z: n.z, s: sin(n.yon), c: cos(n.yon), a: n.en / 2 - pay, b: n.der / 2 - pay };
+        return { x: n.x, z: n.z, s: sin(n.yon), c: cos(n.yon), a: n.en / 2 - pay, b: n.der / 2 - pay, koltuk: n.ad === "couch" };
       })
       .filter((n) => n.a > 0 && n.b > 0);
-    return (x, z) => L.some((n) => abs((x - n.x) * n.c - (z - n.z) * n.s) < n.a && abs((x - n.x) * n.s + (z - n.z) * n.c) < n.b);
+    const P = this.harita.parmak;
+    return (x, z) => !(P && hypot(x - P[0], z - P[1]) < 0.9) && L.some((n) => !(n.koltuk && this.harita.gorduk(x, z)) && abs((x - n.x) * n.c - (z - n.z) * n.s) < n.a && abs((x - n.x) * n.s + (z - n.z) * n.c) < n.b);
   }
   /* -- ev boyu: hayvanın ölçeği (c.olcek, 0..1) görülen boş zemine ve ekrana uydurulur, konunca değişmez -- */
   // bugünkü yaşında, ölçeği 1 iken boyu
@@ -1891,6 +1925,7 @@ export class Kamera {
       s = Q.find((s) => this.ekranaSigar(B, X, Z, en * s, S * s, true)) ?? Q.at(-1),
       r = 0.3;
     for (let a = -r; a <= r; a += HUCRE) for (let b = -r; b <= r; b += HUCRE) if (hypot(a, b) <= r) H.bosKoy(X + a, Z + b, 4, this.saat);
+    H.parmak = [X, Z]; // desenli halıyı göz yatak sanabilir: gösterilen yerin çevresi artık zemindir
     kon(X, Z, s);
   }
   /* -- sürekli denetim: yerdeki şeyin altında gerçekten zemin var mı -- */
@@ -1936,18 +1971,74 @@ export class Kamera {
     const q = H.enYakin(x, z, c.iz() * 0.8, 1.8, (X, Z) => H.bak(X, Z) === 0);
     return q ? [q.x, q.z] : [c.pos.x, c.pos.z];
   }
+  // orada o yöne duran gövdenin altındaki zeminin ne kadarı görünüyor (0..1): az ise öndeki eşya onu örtüyordur. null: şu an kadrajda değil
+  govdeGor(x, z, yon, en, gen) {
+    const G = this.goru;
+    if (!G?.ekran || this.resimde || this.saat - G.an > 12) return null;
+    const g = G.goz || this.goz_,
+      y = (G.zemin ?? this.harita?.zemin ?? 0) - g.y,
+      s = sin(yon),
+      c = cos(yon);
+    let n = 0,
+      t = 0;
+    for (const a of [-0.42, -0.21, 0, 0.21, 0.42])
+      for (const b of [-0.3, 0.3]) {
+        const p = G.ekran(x + s * a * en + c * b * gen - g.x, y, z + c * a * en - s * b * gen - g.z);
+        if (!p || p[0] < 0 || p[0] >= 1 || p[1] < 0 || p[1] >= 1) continue;
+        t++;
+        if (G.S[Math.floor(p[1] * G.h) * G.w + Math.floor(p[0] * G.w)] === 1) n++;
+      }
+    return t < 6 ? null : n / t;
+  }
+  // zeminde ama öndeki koltuğun, masanın arkasında kaldıysa ya da ona girmişse (iki bakışta da) görünen zemine çıkar
+  gizliCik(c) {
+    if ((this.gizB || 0) > this.saat || !c.gitYeni || c.verIs) return;
+    this.gizB = this.saat + 6;
+    const q = this.gizliYer(c);
+    if (!q || hypot(q.x - c.pos.x, q.z - c.pos.z) < 0.08) return;
+    if (c.ev) ((c.ev.x = q.x), (c.ev.z = q.z));
+    const yine = this.saat - (this.cikDene ?? -99) < 9;
+    this.cikDene = this.saat;
+    if (!yine && this.harita.yol(c.pos.x, c.pos.z, q.x, q.z, c.iz(), []).vardi) c.gitYeni(new T.Vector3(q.x, c.pos.y, q.z));
+    else this.tasin = q;
+  }
+  // bütün gövdesiyle görüneceği en yakın boş zemin
+  gizliYer(c) {
+    if (!this.bakar() || !c.en) return null;
+    const H = this.harita,
+      B = this.ekranBak(),
+      b = atan2(this.goz_.x - c.pos.x, this.goz_.z - c.pos.z) + PI / 2,
+      R = max(c.iz(), c.en * 0.3);
+    for (const [k, g, dip] of [
+      [1, 0.9],
+      [0.7, 0.75],
+      [1, 0.9, 1],
+      [0.7, 0.7, 1],
+      [0.6, 0.6, 1],
+    ]) {
+      const q = H.enYakin(c.pos.x, c.pos.z, R * k, 1.6, (X, Z) => (dip || !this.dipte(X, Z, B)) && H.acik(X, Z, R * k, 0.7) && this.kadrajda(X, Z, c.en * 0.8, 0, 0.03, B) && this.govdeGor(X, Z, b, c.en, c.gen) >= g && this.yerDenetle(X, Z, R * k) === "zemin");
+      if (q) return q;
+    }
+    return null;
+  }
   // her bakışta hayvanın altı yeniden bakılır: iki kez üst üste eşya çıkarsa zemine yürür, yolu kapalıysa kaybolup zeminde belirir
   hayvanDenetle() {
     const c = this.canli;
     if (!c || c.gor < 1 || c.t < 1.5 || c.gizli || c.katKilit || c.suda || c.arabada || c.duvarsiz || c.ucus || (c.kat || 0) > 0.1 || this.tasin)
       return;
     const r = max(0.08, c.en * 0.28);
-    if (this.yerDenetle(c.pos.x, c.pos.z, r) !== "esya") {
+    const esya = this.yerDenetle(c.pos.x, c.pos.z, r) === "esya",
+      gz = c.can?.uyuyor || c.tunekte ? 1 : this.govdeGor(c.pos.x, c.pos.z, c.yon, c.en, c.gen);
+    if (!esya && !(gz !== null && gz <= 0.45)) {
       this.denSay = 0;
       return;
     }
-    if ((this.denSay = (this.denSay || 0) + 1) < 2) return;
+    if ((this.denSay = (this.denSay || 0) + 1) < 2) {
+      this.gozT = min(this.gozT ?? 0, 0.3); // emin olmak için hemen yeniden bakılır
+      return;
+    }
     this.denSay = 0;
+    if (!esya) return this.gizliCik(c);
     const H = this.harita,
       g = this.goz_,
       R = max(c.iz(), c.en * 0.4),
@@ -1958,13 +2049,16 @@ export class Kamera {
       },
       bul = (r, p, ek) =>
         H.enYakin(c.pos.x, c.pos.z, r, 3, (X, Z) => hypot(X - g.x, Z - g.z) > 0.8 && (!ek || kadraj(X, Z)) && H.acik(X, Z, r, p) && this.yerDenetle(X, Z, r) === "zemin"),
-      q = bul(R, 0.85, 1) || bul(R * 0.7, 0.7, 1) || bul(R, 0.85) || bul(R * 0.7, 0.7);
-    if (!q) return;
+      q = this.gizliYer(c) || bul(R, 0.85, 1) || bul(R * 0.7, 0.7, 1) || bul(R, 0.85) || bul(R * 0.7, 0.7);
+    if (!q) return this.gizliCik(c);
     this.tasiSay = (this.tasiSay || 0) + 1;
     if (c.ev && this.yerDenetle(c.ev.x, c.ev.z, r) === "esya") ((c.ev.x = q.x), (c.ev.z = q.z));
     const u = hypot(q.x - c.pos.x, q.z - c.pos.z),
       y = u < 1.3 && !c.can?.uyuyor && H.yol(c.pos.x, c.pos.z, q.x, q.z, c.iz(), []);
-    if (y && y.vardi && y.yol.length < 4) c.gitYeni(new T.Vector3(q.x, c.pos.y, q.z));
+    // yürüyüp çıkamadıysa (iki eşyanın arasında sıkışmış) ikinci kezde kaybolup orada belirir
+    const yine = this.saat - (this.cikDene ?? -99) < 9;
+    this.cikDene = this.saat;
+    if (y && y.vardi && y.yol.length < 4 && !yine) c.gitYeni(new T.Vector3(q.x, c.pos.y, q.z));
     else this.tasin = q;
   }
   // yumuşakça küçülüp kaybolur, zeminde yeniden belirir
@@ -1984,6 +2078,13 @@ export class Kamera {
   // ekranın nereye baktığı biliniyor mu (AR'da ilk poz gelmeden bilinmez)
   bakar() {
     return !this.xr || !!(this.xrV?.projectionMatrix && this.yonX);
+  }
+  // kişinin ayağının dibi ya da ekranın en altı (düğmelerin arkası): başka yer varken seçilmez; ne kadar dipte (0: değil)
+  dipte(x, z, B) {
+    const g = this.goz_,
+      u = hypot(x - g.x, z - g.z),
+      p = B.ekran(x - g.x, (this.canli?.yer?.y ?? this.harita?.zemin ?? 0) - g.y, z - g.z);
+    return max(0, 0.8 - u) + max(0, (p?.[1] ?? 1) - 0.85);
   }
   // yerde (x, z)'de duran gövde ekranda mı; en: gövdenin eni, boy: yüksekliği, pay: kenardan içeri
   kadrajda(x, z, en = 0, boy = 0, pay = 0.04, B = null, yuk = 0) {
@@ -2011,14 +2112,17 @@ export class Kamera {
     for (const [en, boy, pay] of [
       [c.en, c.S, 0.8],
       [c.en * 0.55, 0, 0.65],
+      [c.en * 0.35, 0, 0.5], // dar oda: gövdesinin ortası görülen zeminde olsun yeter, görünmeyen geniş yere gitmesin
     ]) {
+      const son = pay < 0.6,
+        R_ = son ? c.iz() * 0.8 : R;
       for (let i = -6; i <= 6; i++)
-        for (let u = max(0.85, 0.6 + c.en * 0.6); u < 3.3; u += 0.2) {
+        for (let u = son ? 0.6 : max(0.85, 0.6 + c.en * 0.6); u < 3.3; u += son ? 0.1 : 0.2) {
           const x = g.x + sin(bak + i * 0.1) * u,
             z = g.z + cos(bak + i * 0.1) * u,
-            p = -hypot(x - c.pos.x, z - c.pos.z) * 0.35 - abs(i) * 0.08 - abs(u - 1.7) * 0.3;
+            p = -hypot(x - c.pos.x, z - c.pos.z) * 0.35 - abs(i) * 0.08 - abs(u - 1.7) * 0.3 - this.dipte(x, z, B) * 4;
           if ((iyi && p <= iyi.p) || H.bak(x, z) !== 0 || !this.kadrajda(x, z, en, boy, 0.05, B)) continue;
-          if (E.some((e) => hypot(x - e.x, z - e.z) < e.r + R * 0.6) || !H.acik(x, z, R, pay) || this.yerDenetle(x, z, R * 0.8) !== "zemin") continue;
+          if (E.some((e) => hypot(x - e.x, z - e.z) < e.r + R_ * 0.6) || !H.acik(x, z, R_, pay) || this.yerDenetle(x, z, R_ * 0.8) !== "zemin") continue;
           iyi = { p, x, z };
         }
       if (iyi) break;
@@ -2047,7 +2151,22 @@ export class Kamera {
       gor = this.kadrajda(c.pos.x, c.pos.z, c.kat > 0.2 ? 0 : c.en * 0.4, 0, 0, B, c.kat || 0);
     if (gor === undefined) return;
     c.gorunur?.(gor);
-    if (gor) return (this.disT = 0);
+    if (gor) {
+      this.disT = 0;
+      // ekranda ama başı ya da arkası kenardan taşıyor: biraz bekler, sonra bütünüyle sığdığı yere yürür
+      const y = c.yer.y - this.goz_.y,
+        tasar = !((c.kat || 0) > 0.1) && [-0.42, 0.42].some((e) => {
+          const p = B.ekran(c.pos.x + sin(c.yon) * e * c.en - this.goz_.x, y, c.pos.z + cos(c.yon) * e * c.en - this.goz_.z);
+          return !p || p[0] < 0 || p[0] > 1 || p[1] > 1;
+        });
+      this.yarT = tasar ? (this.yarT || 0) + 0.2 : 0;
+      if (this.yarT < 2.4 || this.donHiz > 0.3 || (this.takB || 0) > this.saat || c.verIs || !c.gitYeni || c.mesgul?.(0)) return;
+      this.takB = this.saat + 7;
+      const q = this.ekranYeri(c, B);
+      if (q && q.kenar === undefined && hypot(q.x - c.pos.x, q.z - c.pos.z) > 0.1) c.gitYeni(new T.Vector3(q.x, c.pos.y, q.z));
+      return;
+    }
+    this.yarT = 0;
     if ((this.disT += 0.2) > 0.5) this.gozT = min(this.gozT, 0.3); // yeni görülen yer hemen okunsun
     if (this.disT < 0.8 || this.donHiz > 0.5 || (this.takB || 0) > this.saat || c.mesgul?.(this.disT)) return;
     const q = this.ekranYeri(c, B);
@@ -2458,6 +2577,7 @@ export class Kamera {
     const no = (this.acNo = (this.acNo || 0) + 1),
       akis = await kameraAl();
     if (izin) await izin;
+    if (this.xrBiten) await this.xrBiten;
     // izin beklenirken kapatıldıysa ya da yeniden açıldıysa bu görüntü hemen bırakılır
     if (!this.acik || no !== this.acNo) {
       akis.getTracks().forEach((t) => t.stop());
@@ -2476,6 +2596,7 @@ export class Kamera {
     return "video";
   }
   akisBagla(akis) {
+    if (this.akis !== akis) this.akis?.getTracks().forEach((t) => t.stop()); // eski görüntü açık kalmaz
     this.akis = akis;
     this.video.srcObject = akis;
     for (const t of akis.getTracks()) t.addEventListener?.("ended", () => this.akis === akis && !document.hidden && this.uyan());
@@ -2492,6 +2613,11 @@ export class Kamera {
     this.parmak = this.tutulan = null;
     if (this.acik && !this.xr && !this.resimde) this.akis?.getTracks().forEach((t) => t.stop());
   }
+  // aksaklık geçti: sözü silinir; yer aranıyorsa ne yapılacağı yeniden söylenir, yoksa ekran sözsüz kalırdı
+  dondu() {
+    this.bekSoz = null;
+    this.soz("dondu");
+  }
   // uygulama arkadan dönünce ya da görüntü kopunca kamera yeniden bağlanır; hayvan yerinde kalır
   async uyan() {
     this.son = 0;
@@ -2503,7 +2629,7 @@ export class Kamera {
       this.uyaniyor = true;
       return this.acVideo()
         .then(
-          () => this.soz("dondu"),
+          () => this.dondu(),
           () => this.soz("koptu"),
         )
         .finally(() => (this.uyaniyor = false));
@@ -2525,7 +2651,7 @@ export class Kamera {
       this.akis?.getTracks().forEach((t) => t.stop());
       this.akisBagla(a);
       await this.video.play()?.catch(() => {});
-      this.soz("dondu");
+      this.dondu();
     } catch {
       if (a && a !== this.akis) a.getTracks().forEach((t) => t.stop());
       this.soz("koptu");
@@ -2534,6 +2660,7 @@ export class Kamera {
     }
   }
   duzKur() {
+    const r = this.cizici(); // çizim açılamıyorsa hata, hiçbir dinleyici takılmadan çıkar
     this.yonum = null;
     this.yonEk = 0;
     this.yon = new Yon();
@@ -2553,7 +2680,6 @@ export class Kamera {
       this.yon.olay(y[0] + this.yonEk / D, y[1], y[2], y[3], !s || (t > s - 0.5 && t < s + 0.5) ? t : s);
     };
     if (!this.resimde) addEventListener("deviceorientation", this.yonDinle);
-    const r = this.cizici();
     this.boyla = () => {
       const w = innerWidth,
         h = innerHeight;
@@ -2682,6 +2808,7 @@ export class Kamera {
     ev.kenar = (q) => this.kenarOtur(q);
     ev.mobilya = () => (this.resimde ? [] : (this.bekci?.N?.L || []).filter((q) => q.var && !q.tahmin));
     ev.yerGor = (x, z, r) => this.yerGor(x, z, r);
+    ev.govdeGor = (x, z, yon, en, gen) => this.govdeGor(x, z, yon, en, gen);
     ev.onAcik = (a, b, x, z, r) => this.onAcik(a, b, x, z, r);
     ev.yerDenetle = (x, z, r) => this.yerDenetle(x, z, r);
     ev.gorulenYer = (c, x, z) => this.gorulenYer(c, x, z);
@@ -2722,7 +2849,8 @@ export class Kamera {
     this.dur = this.bekT = this.araT = 0;
     this.gezi = null;
     this.bekSoz = this.tasin = null;
-    this.denSay = this.disT = this.takB = 0;
+    this.denSay = this.disT = this.takB = this.yarT = this.gizB = 0;
+    this.cikDene = -99;
   }
   // telefon odadaki yerini unuttu: ölçü baştan başlar, hayvan eşyalarıyla yeniden önümüze gelir
   yenidenKoy() {
@@ -2751,7 +2879,7 @@ export class Kamera {
     c.konum?.(p, c.yon);
     this.canli = c;
     this.bekleyen = null;
-    this.konTani = `${this.konDokun ? "dokunulan yere" : "kendiliğinden"} ${((performance.now() - (this.getirAn || 0)) / 1000).toFixed(0)} sn'de kondu`;
+    this.konTani = `${this.konDokun ? "dokunulan yere" : "kendiliğinden"}, ${((performance.now() - (this.getirAn || 0)) / 1000).toFixed(0)} saniyede geldi`;
     this.konDokun = this.taniT = 0;
     c.basla(c.gel());
     this.soz("var");
@@ -3075,7 +3203,7 @@ export class Kamera {
         this.soz("kayip");
       } else if (p && this.kayipSoz) {
         this.kayipSoz = false;
-        this.soz("dondu");
+        this.dondu();
       }
       if (p) {
         this.goz_.copy(p.transform.position);
@@ -3197,18 +3325,20 @@ export class Kamera {
       G = globalThis.petroomGoz,
       T_ = (this.taniK ||= { oran: 0, kare: 0, goru: null });
     if (g && g !== T_.goru) ((T_.goru = g), T_.kare++, (T_.oran = max(T_.oran, g.oran || 0)));
+    // her parça "Büyükler için"de ayrı satırdır: kısa, ekran görüntüsünden okunur
     const m = [
-      this.xr ? `AR (kamera ${this.xrKamera ? (this.xrOkundu ? "var" : "okunamadı") : "yok"}, derinlik ${this.derVar && this.sonDer ? "var" : "yok"})` : "görüntü" + (this.arNeden || arKor() ? ` (AR olmadı: ${this.arNeden || "odayı göremiyor"})` : ""),
-      this.xr ? "" : `yön sensörü ${this.yonum ? "var" : "yok"}`,
-      z === "acik" ? `göz ${this.gozcu?.ms ? Math.round(this.gozcu.ms) + " ms" : "açık, daha bakmadı"}` : z === "yukleniyor" ? `göz iniyor %${Math.round(100 * (this.gozYol || 0))}` : `göz yok${G?.neden ? ": " + String(G.neden).slice(0, 60) : ""}`,
-      T_.oran > 0.04 ? `zemin görüldü %${Math.round(100 * T_.oran)}` : this.xr && this.harita?.zemin != null ? "zemin ölçüldü" : "zemin görülmedi",
-      this.konTani ? `hayvan ${this.konTani}` : this.bekleyen ? `hayvan daha konmadı (${Math.round((performance.now() - (this.getirAn || 0)) / 1000)} sn)` : "",
-      this.xr || !V?.videoWidth ? "" : `video ${V.videoWidth}x${V.videoHeight}${LENS.exec(L || "") ? " lens " + LENS.exec(L)[1] : ""}, açı ${Math.round(this.kam.fov)}`,
-      `ekran ${innerWidth}x${innerHeight}, ${Math.round(this.fps || 0)} kare/sn`,
+      this.xr ? `Kamera: AR (görüntü ${this.xrKamera ? (this.xrOkundu ? "var" : "okunamadı") : "yok"}, derinlik ${this.derVar && this.sonDer ? "var" : "yok"})` : "Kamera: düz görüntü" + (this.arNeden || arKor() ? ` (AR olmadı: ${this.arNeden || "odayı göremiyor"})` : ""),
+      this.xr ? "" : `Yön sensörü: ${this.yonum ? "var" : "yok"}`,
+      z === "acik" ? `Oda tanıma: ${this.gozcu?.ms ? "çalışıyor, " + Math.round(this.gozcu.ms) + " ms" : "hazır"}` : z === "yukleniyor" ? `Oda tanıma: iniyor, %${Math.round(100 * (this.gozYol || 0))}` : `Oda tanıma: çalışmıyor${G?.neden ? " (" + String(G.neden).slice(0, 60) + ")" : ""}`,
+      `Zemin: ${T_.oran > 0.04 ? `görüldü, %${Math.round(100 * T_.oran)}` : this.xr && this.harita?.zemin != null ? "ölçüldü" : "görülmedi"}`,
+      this.konTani ? `Hayvan: ${this.konTani}` : this.bekleyen ? `Hayvan: ${Math.round((performance.now() - (this.getirAn || 0)) / 1000)} saniyedir yer arıyor` : "",
+      this.xr || !V?.videoWidth ? "" : `Video: ${V.videoWidth}x${V.videoHeight}${LENS.exec(L || "") ? ", lens " + LENS.exec(L)[1] : ""}, açı ${Math.round(this.kam.fov)}`,
+      `Ekran: ${innerWidth}x${innerHeight}, saniyede ${Math.round(this.fps || 0)} kare`,
     ];
     this.taniSoz = m.filter(Boolean).join(" · ");
+    this.taniAn = Date.now();
     try {
-      localStorage.setItem("petroomTani", JSON.stringify({ an: Date.now(), soz: this.taniSoz }));
+      localStorage.setItem("petroomTani", JSON.stringify({ an: this.taniAn, soz: this.taniSoz }));
     } catch {}
   }
   donOlc(q, dt) {
@@ -3770,7 +3900,8 @@ export class Kamera {
           z = c.pos.z + cos(c.yon + a) * u;
         if (!H.kapali(x, z, r)) continue;
         if (a) this.cikDon = 1;
-        const e = H.enYakin(x, z, r2, u ? 0.9 : 1.8);
+        // önce görünen zemine açılır: öndeki koltuğun ardına itilmez
+        const e = H.enYakin(x, z, r2, u ? 0.5 : 1, (X, Z) => this.yerGor(X, Z, 0.05) !== false) || H.enYakin(x, z, r2, u ? 0.9 : 1.8);
         if (!e) continue;
         const d = hypot(e.x - x, e.z - z);
         // yalnız burnu ya da kuyruğu eşyaya yakınsa kişinin dibine itilmez: orada tepeden yalnız sırtı görünür
@@ -3812,6 +3943,19 @@ export class Kamera {
     L.push({ p, n, yan: yuksek ? 1.3 : 0.3, arka: yuksek ? 0.6 : 0.2 });
     if (L.length > 24) L.shift();
   }
+  // yüzden bu kadar itilince görülen boş yere mi varır? Koltuğun arkasında duran hayvan koltuğun yüzünden öne, koltuğun içinden geçirilmez
+  itilir(c, n, d, u) {
+    const H = this.harita;
+    if (c.ucus || !H || this.resimde) return true;
+    const x = c.pos.x + n.x * d,
+      z = c.pos.z + n.z * d,
+      r = c.iz() * 0.7;
+    if (H.kapali(x, z, r)) return false;
+    if (u < 0 && H.bak(x, z) !== 0) return false;
+    // dolap ile öndeki koltuğun arasında: itilince koltuğun arkasında görünmez olacaksa yerinde kalır
+    const v = this.govdeGor(x, z, c.yon, c.en, c.gen);
+    return v === null || v > 0.75 || v >= (this.govdeGor(c.pos.x, c.pos.z, c.yon, c.en, c.gen) ?? 0);
+  }
   duvardan(c, dt) {
     if (c.duvarsiz) return; // yüksek yere konmuş ya da oraya uçuyor: yolu kendisi hesaplar
     const pay = c.en * (c.ucus ? 0.5 : 0.3) + 0.05,
@@ -3821,7 +3965,7 @@ export class Kamera {
       v.y = 0;
       const u = v.dot(n);
       if (u > pay + 0.5 || u < -arka || v.addScaledVector(n, -u).length() > yan + c.gen * 0.5) continue;
-      if (u < pay) c.pos.addScaledVector(n, (pay - u) * min(1, dt * 7));
+      if (u < pay && this.itilir(c, n, pay - u, u)) c.pos.addScaledVector(n, (pay - u) * min(1, dt * 7));
       if (c.ucus && sin(c.yon) * n.x + cos(c.yon) * n.z < -0.1) c.yon += Math.sign(sar(atan2(n.x, n.z) - c.yon)) * 4 * dt * yum(pay + 0.5, pay, u);
     }
   }
@@ -4011,7 +4155,11 @@ export class Kamera {
     // yeni bakışın kenarı eskisinden biraz başkadır: birinden öbürüne üçte bir saniyede geçilir, kenar titremez
     const gec = O.eski ? min(1, (this.saat - O.an) / 0.35) : 1;
     U.derG.value = gec;
-    if (!O.f || O.f.dot(a) < 0.998) {
+    const H = this.harita,
+      hu = hypot(this.canli.pos.x - g.goz.x, this.canli.pos.z - g.goz.z);
+    if (!O.f || O.f.dot(a) < 0.998 || abs(hu - O.hu) > 0.12) {
+      const hv = H?.bak && !(this.canli.kat > 0.1) ? { u: hu, yer: (x, z) => H.bak(x, z), ust: H.bak(this.canli.pos.x, this.canli.pos.z) === 0 && this.yerDenetle(this.canli.pos.x, this.canli.pos.z, 0.08) === "esya" } : null;
+      O.hu = hu;
       let t = U.der.value;
       if (t.image.width !== g.w || t.image.height !== g.h || t.format !== T.RGBAFormat) {
         t.dispose();
@@ -4020,8 +4168,8 @@ export class Kamera {
       }
       O.f = (O.f || new T.Vector3()).copy(a);
       const P = new Uint16Array(t.image.data.buffer),
-        Y = ortDerin(g, O.eski, a, new Uint16Array(g.w * g.h)),
-        E = gec < 1 && ortDerin(O.eski, O.eski2, a, new Uint16Array(O.eski.w * O.eski.h));
+        Y = ortDerin(g, O.eski, a, new Uint16Array(g.w * g.h), hv),
+        E = gec < 1 && ortDerin(O.eski, O.eski2, a, new Uint16Array(O.eski.w * O.eski.h), hv);
       for (let i = 0; i < Y.length; i++) {
         P[2 * i] = P[2 * i + 1] = Y[i];
         if (!E) continue;
@@ -4119,7 +4267,7 @@ export class Kamera {
     this.r?.setAnimationLoop(null);
     const o = this.xr;
     this.xr = null;
-    o?.end().catch(() => {});
+    this.xrBiten = o && oturumBitir(o); // hemen yeniden açılırsa görüntü kipi bunu bekler
     this.akisBirak();
     removeEventListener("deviceorientation", this.yonDinle);
     this.gorulen = null;

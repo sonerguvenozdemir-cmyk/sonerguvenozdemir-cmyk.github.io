@@ -588,7 +588,9 @@ export const kartalSinif = (Evcil) =>
             cir = (((u.yukT - h.ana.time) % suzP) + suzP) % suzP;
             if (cir / tr < 0.5) cir += suzP;
           }
-          h.kanatHiz = max(0, min(2.1, cir / max(tr, 0.06)));
+          // hız birden sıçramaz, doğal çırpışı da aşmaz: konarken kanadı bir an titriyor gibi görünüyordu
+          const hd = max(0, min(1.75, cir / max(tr, 0.12)));
+          h.kanatHiz += max(-9 * dt, min(9 * dt, hd - (h.kanatHiz ?? 1)));
           cir -= (h.kanatHiz * dt) / sqrt(o);
         }
         u.bacH = g < 0.3 || kal < 0.8 ? 1 : 0;

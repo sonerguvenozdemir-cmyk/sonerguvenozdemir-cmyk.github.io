@@ -18,13 +18,13 @@
           "./civciv.js": "./civciv.js?s=6fb71bc1",
           "./dinamik.js": "./dinamik.js?s=557b97fd",
           "./esya.js": "./esya.js?s=fd6d0c72",
-          "./evcil.js": "./evcil.js?s=36882e05",
-          "./gorunum.js": "./gorunum.js?s=df416b7f",
-          "./harita.js": "./harita.js?s=ac25ec79",
+          "./evcil.js": "./evcil.js?s=a4f214ed",
+          "./gorunum.js": "./gorunum.js?s=54de6c97",
+          "./harita.js": "./harita.js?s=c1725c2b",
           "./hayvan.js": "./hayvan.js?s=b1a8b926",
           "./huner.js": "./huner.js?s=bd6cdfb0",
           "./isci.js": "./isci.js?s=6ef9b48e",
-          "./kamera3.js": "./kamera3.js?s=1d011d4c",
+          "./kamera3.js": "./kamera3.js?s=637e954c",
           "./kucuk.js": "./kucuk.js?s=9445b639",
           "./kumes.js": "./kumes.js?s=f4733f9f",
           "./kus.js": "./kus.js?s=9a8b8dce",
@@ -34,7 +34,7 @@
           "./sepet.js": "./sepet.js?s=7e3f4a16",
           "./taniyici.js": "./taniyici.js?s=c8bf8948",
           "./yasam.js": "./yasam.js?s=c5503923",
-          "./yuksek.js": "./yuksek.js?s=e4ad3660"
+          "./yuksek.js": "./yuksek.js?s=24d7c5c8"
         }
       }
     </script>
@@ -1256,6 +1256,19 @@
         padding-right: 70px;
         margin-bottom: 12px;
       }
+      /* sorun olunca ekran görüntüsü alınan kutu: her bilgi kendi satırında, iri */
+      .kunye .hal {
+        display: grid;
+        gap: 4px;
+        margin-bottom: 14px;
+        padding: 12px 14px;
+        border: 2px solid #1b588a;
+        border-radius: 14px;
+        background: #fff;
+        font-size: 1.05rem;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+      }
       .kunye h3 {
         font-size: 1.02rem;
         margin: 22px 0 4px;
@@ -1533,7 +1546,7 @@
       </button>
       <div>
         <h2>Büyükler için</h2>
-        <p id="tani" hidden></p>
+        <div class="hal" id="tani" hidden></div>
         <p>
           Buradaki 13 hayvan gerçek üç boyutlu modeldir: gövdeleri her yandan modellenmiş, içlerinde iskelet vardır. Yürürken bacakları eklemlerinden
           bükülür, basan ayak yerde kalır. Modelleri sanatçılar yapıp serbest kullanıma açtı; bu sayfa için hafifletildi, yürüyüş ve hareketler burada
@@ -1542,7 +1555,7 @@
         <p>Dokununca hayvan sıradaki sesini çıkarır. Parmağınızı hayvanın üstünde yana sürüklerseniz döner, her yanından bakabilirsiniz.</p>
         <p>
           Mavi kamera düğmesi, seçilen hayvanı telefonun kamerasında odaya koyar. Android'de Chrome zemini ve uzaklığı algılarsa hayvan yere basar ve
-          yürüdükçe yerinde kalır. Algılamayan telefonlarda zemin, görüntüdeki renginden bulunur; bu daha kaba bir ölçümdür. İki durumda da hayvan
+          yürüdükçe yerinde kalır. Algılamayan telefonlarda zemini ve eşyaları görüntüden tanır; bu daha kaba bir ölçümdür. İki durumda da hayvan
           koltuk, sehpa, duvar gibi engelleri görünce durur ve çevresinden dolaşır; telefonu gezdirdikçe odayı daha iyi tanır.
           <span id="olcer"></span>
           Kamera görüntüsü kaydedilmez ve hiçbir yere gönderilmez. Büyük hayvanlar odaya sığsın diye küçültüldü.
@@ -1587,6 +1600,14 @@
           , Google. İkisi de
           <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">Apache Lisansı 2.0</a>
           ile kullanılır, değiştirilmedi.
+        </p>
+        <h3>Zemin ve oda tanıma</h3>
+        <p>
+          Model:
+          <a href="https://github.com/tensorflow/models/tree/master/research/deeplab" target="_blank" rel="noopener">DeepLab MobileNetV2 (ADE20K)</a>
+          , TensorFlow, Apache Lisansı 2.0; sınıfları birleştirildi ve küçültüldü. Çalıştırıcı:
+          <a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX Runtime Web 1.20.1</a>
+          , Microsoft, MIT lisansı. İlk açılışta yaklaşık 14 MB iner, sonra telefonda kalır.
         </p>
       </div>
     </section>
@@ -1664,6 +1685,7 @@
             delete ses.dataset.ad;
             h.sesBitti = true;
             h.agiz = "";
+            uyari.firstElementChild.textContent = "Ses açılmadı. Hayvana bir daha dokunun."; // kutu başka uyarılarda da kullanılır
             uyari.hidden = false;
             bitti(h);
           });
@@ -1679,8 +1701,8 @@
             sustur();
             if (kamera?.aciliyor) return; // izin penceresi ya da ARCore kurulumu: oda kapanmaz, dönünce sürer
             // oda açık kalır, kamera kapanır; dönünce hayvan bıraktığınız yerdedir. ölçen kamera arkada yaşayamaz: dönünce tek dokunuşla açılır
-            if (buOda && !oda.hidden && kamera?.acik && !kamera.xr) {
-              buOda.can.ilerle(Date.now(), false);
+            if ((buOda || (odadaki && !kip)) && !oda.hidden && kamera?.acik && !kamera.xr) {
+              buOda?.can.ilerle(Date.now(), false);
               kaydet();
               kamera.uyu();
             } else {
@@ -2074,7 +2096,7 @@
         const SOZ = {
           bak: () => soyle([isaret("asagi"), "Telefonu yere doğru tutun"]),
           ara: () => soyle([isaret("asagi"), "Telefonu yere doğru tutun"]),
-          yukle: (y, dokun) => soyle([isaret(dokun ? "bas" : "asagi"), `Odayı görmeye hazırlanıyor…${y ? " %" + y : ""}${dokun ? " Beklemeden yere de dokunabilirsiniz" : ""}`]),
+          yukle: (y, dokun) => soyle([isaret(dokun ? "bas" : "asagi"), `Odaya bakmaya hazırlanıyorum…${y ? " %" + y : ""}${dokun ? (y ? ". " : " ") + "Beklemeden yere dokunabilirsiniz" : ""}`]),
           dik: () => soyle([isaret("dik"), "Telefonu dik tutun, yere bakın"]),
           bakiyor: () => soyle([isaret("asagi"), "Böyle tutun, yeri arıyorum…"]),
           gez: () => soyle([isaret("yana"), "Yavaşça sağa sola gezdirin"]),
@@ -2091,6 +2113,7 @@
             ]),
           kayip: () => soyle("Telefonu yavaşça gezdirin, ışık açık olsun"),
           dondu: () => soyle(""),
+          cizim: () => soyle(["Hayvan çizilemiyor. ", tus("Sayfayı yenile", () => location.reload())]),
           koptu: () => soyle(["Kamera koptu. ", tus("Yeniden aç", () => kamera.uyan())]),
           yerYok: () =>
             soyle([
@@ -2148,9 +2171,13 @@
           oda.append(d);
           setTimeout(() => d.remove(), 900);
         });
+        let istenen = null; // kamera açılırken beklenen hayvan
+        const isaretle = (h) => {
+          for (const b of serit.children) b.classList.toggle("on", b.dataset.id === h.id);
+        };
         async function odayaGetir(h) {
           odadaki = h;
-          for (const b of serit.children) b.classList.toggle("on", b.dataset.id === h.id);
+          isaretle(h);
           soyle(`${h.ad} geliyor…`);
           try {
             const M = await hayvanYap(h);
@@ -2159,7 +2186,7 @@
               kamera.getir(h, M);
             } else M.at();
           } catch {
-            if (odadaki === h) soyle("Hayvan yüklenemedi. Bir daha dokunun.");
+            if (odadaki === h) soyle("Hayvan yüklenemedi. İnternete bağlanıp bir daha dokunun.");
           }
         }
         function seritKur() {
@@ -2174,7 +2201,12 @@
               r.alt = "";
               r.src = `r3/${h.id}.webp`;
               b.append(r);
-              b.addEventListener("click", () => odayaGetir(h));
+              b.addEventListener("click", () => {
+                // kamera açılırken (izin sorulurken) dokunulan hayvan açılınca gelir; açılamadıysa dokunuş yeniden dener
+                if (istenen) isaretle((istenen = h));
+                else if (kamera?.acik) odayaGetir(h);
+                else odaAc(h);
+              });
               return b;
             }),
           );
@@ -2228,7 +2260,7 @@
         }
         function ortuAc() {
           acilis++;
-          donus = null;
+          donus = istenen = null;
           geriEkle();
           secimAc(false);
           sustur();
@@ -2242,6 +2274,7 @@
           bakimKapat();
           ortuAc();
           seritKur();
+          isaretle((istenen = h));
           soyle("Kamera açılıyor…");
           serit.querySelector(`[data-id="${h.id}"]`)?.scrollIntoView({ inline: "center", block: "nearest" });
           const no = acilis;
@@ -2250,13 +2283,21 @@
             if (no !== acilis) return;
             await kamera.ac(xrVar);
             if (no !== acilis || !kamera.acik) return;
+            h = istenen || h;
+            istenen = null;
             await odayaGetir(h);
           } catch (e) {
             if (no === acilis) kameraHata(e);
           }
         }
+        let hataTani = null; // "Büyükler için"deki durum satırında görünür
         function kameraHata(e, o) {
           tani(e);
+          istenen = null;
+          hataTani = { an: Date.now(), soz: `Kamera: açılamadı (${e?.name || "hata"})${kamera ? "" : " · Sayfa: tam yüklenemedi"}` };
+          try {
+            localStorage.setItem("petroomTani", JSON.stringify(hataTani));
+          } catch {}
           if (kamera) {
             kamera.acik = false;
             kamera.akisBirak();
@@ -2270,13 +2311,17 @@
             yok = e && e.name === "NotFoundError";
           ortaKapat();
           soyle(
-            icinde
-              ? ["Kamera bu görünümde açılamıyor. ", p]
-              : yok
-                ? "Bu cihazda kamera bulunamadı."
-                : e && e.name === "NotAllowedError"
-                  ? "Kamera izni verilmedi. Tarayıcının site ayarlarından kameraya izin verin."
-                  : "Kamera açılamadı. Kapatıp bir daha deneyin.",
+            !kamera
+              ? "Sayfa tam yüklenemedi. İnternete bağlanıp bir daha deneyin."
+              : icinde
+                ? ["Kamera bu görünümde açılamıyor. ", p]
+                : yok
+                  ? "Bu cihazda kamera bulunamadı."
+                  : e && e.name === "NotAllowedError"
+                    ? "Kamera izni verilmedi. Adresin solundaki simgeye dokunup kameraya izin verin."
+                    : e && e.name === "NotReadableError"
+                      ? "Kamera başka bir uygulamada açık. O uygulamayı kapatıp bir daha deneyin."
+                      : "Kamera açılamadı. Kapatıp bir daha deneyin.",
           );
           // kamera yoksa da oynanır: hayvan odanın resminde yaşar
           const L =
@@ -2294,6 +2339,7 @@
         function odaBitti() {
           if (gecis) return;
           acilis++;
+          istenen = null;
           if (buOda) {
             buOda.can.ilerle(Date.now(), false);
             kaydet();
@@ -3069,7 +3115,7 @@
           kamera.kapat();
           oda.style.backgroundImage = `url(${o.resim})`;
           oda.classList.add("resimli");
-          const g = el("button", "geldi", resim(`r3/${h.id}.webp`), `${h.ad} burada!`);
+          const g = el("button", "geldi", resim(`r3/${h.id}.webp`), `${h.ad} burada! Dokunun`);
           g.type = "button";
           orta.replaceChildren(g);
           orta.hidden = false; // ölçen kamera ancak dokununca açılabilir
@@ -3079,11 +3125,15 @@
               ortaKapat();
               oda.classList.remove("resimli");
               oda.style.backgroundImage = "";
+              soyle("Kamera açılıyor…");
+              const no = ++acilis;
               try {
                 await kamera.ac(true);
+                if (no !== acilis) return; // açılırken kapatıldı: hayvan kapalı odaya konmaz
                 gecis = false;
-                yerlestir(o);
+                if (kamera.acik) yerlestir(o);
               } catch (e) {
+                if (no !== acilis) return;
                 gecis = false;
                 kameraHata(e, o);
               }
@@ -3912,8 +3962,14 @@
           try {
             t = JSON.parse(localStorage.getItem("petroomTani"));
           } catch {}
-          if (!t && kamera?.taniSoz) t = { an: Date.now(), soz: kamera.taniSoz }; // gizli sekmede saklama kapalı olabilir
-          $("tani").textContent = `Durum (sürüm e8a748): ${t?.soz ? `${new Date(t.an).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })} · ${t.soz}` : "kamera bu telefonda daha açılmadı"}`;
+          if (!t && kamera?.taniSoz) t = { an: kamera.taniAn, soz: kamera.taniSoz }; // gizli sekmede saklama kapalı olabilir
+          if (hataTani && !(t?.an >= hataTani.an)) t = hataTani;
+          const zaman = t && new Date(t.an).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+          $("tani").replaceChildren(
+            el("b", "", "Durum (sürüm c6acea)"),
+            ...(t?.soz ? [`Son deneme: ${zaman}`, ...String(t.soz).split(" · ")] : ["Kamera bu telefonda daha açılmadı"]).map((x) => el("span", "", x)),
+            el("small", "", "Bir sorun olursa bu kutunun ekran görüntüsünü gönderin."),
+          );
           $("tani").hidden = false;
           kamYukle()
             .then(() => {

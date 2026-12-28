@@ -773,27 +773,53 @@ export function keskinlik(px, n, O) {
   return O;
 }
 /* ---- derinlik ölçemeyen telefonda örtme: gözün etiketinden "eşya şu uzaklıkta" haritası ----
-   Eşyanın uzaklığı, o sütunda altındaki ilk zeminin uzaklığıdır. A: her hücrenin ekrana dik uzaklığı (mm, 0: örtmez); f: şimdiki bakışın ileri yönü */
-export function ortDerin(g, eski, f, A) {
+   Eşyanın uzaklığı, o sütunda altındaki ilk zeminin uzaklığıdır. A: her hücrenin ekrana dik uzaklığı (mm, 0: örtmez); f: şimdiki bakışın ileri yönü
+   hv: {u: hayvanın yerdeki uzaklığı, yer(x, z): harita orayı ne biliyor, 0 boş 1 dolu 0.5 görülmedi, ust: göz hayvanın bastığı yeri de eşya sanıyor (o zaman yalnız haritanın bildiği eşya örter)}. Hayvanın önündeki eşya onun ayağını da örter: aşağısı açıkken
+   yalnız üstünü örten ya da haritada çok bakışla boş bilinen yerde duran "eşya" yanlış etikettir (halı deseni geyiğin başını siliyordu) */
+export function ortDerin(g, eski, f, A, hv) {
   const { S, G, w, h } = g,
     boy = g.goz.y - (g.zemin || 0),
     R = new Float32Array(w * h),
     I = new Array(w * h),
-    DOLU = new Uint8Array(w * h);
+    DOLU = new Uint8Array(w * h),
+    AYAK = new Int16Array(w).fill(h), // hayvanın yer hizası bu sütunda hangi sıra
+    UZ = new Float32Array(w * h),
+    BIL = hv && new Uint8Array(w * h); // harita orada eşya biliyor
   A.fill(0);
+  // kare kenarına değmeyen eşya bütünüyle görünür: uzaklığı kendi dibinden okunur. Altındaki zemin kararsızken çok aşağıdaki zemin alınıyor, halıdaki leke hayvanın başını siliyordu
+  const ESYA = (i) => S[i] > 2 && S[i] < 8 && G[i] > 120,
+    KEN = new Uint8Array(w * h),
+    YIG = [];
+  for (let i = 0; i < w * h; i++) {
+    const x = i % w;
+    if ((x === 0 || x === w - 1 || i >= w * (h - 1)) && ESYA(i)) ((KEN[i] = 1), YIG.push(i));
+  }
+  while (YIG.length) {
+    const i = YIG.pop(),
+      x = i % w;
+    for (const k of [x && i - 1, x < w - 1 && i + 1, i - w, i + w]) if (k !== false && k >= 0 && k < w * h && !KEN[k] && ESYA(k)) ((KEN[k] = 1), YIG.push(k));
+  }
   for (let x = 0; x < w; x++) {
     let u = 0,
       n = 0,
+      alt = h, // son güvenilir zemin sırası
+      ay = hv ? 1 : 0,
       ilk = true;
     for (let y = h - 1; y >= 0; y--) {
       const i = y * w + x,
         s = S[i],
         d = (I[i] = g.isin((x + 0.5) / w, (y + 0.5) / h)),
         r = d.y < -0.05 ? (boy * Math.hypot(d.x, d.z)) / -d.y : 0;
+      if (ay && r >= hv.u) {
+        ay = 0;
+        AYAK[x] = y;
+      }
       if (ilk) ((u = r), (ilk = false)); // karenin altından taşan eşya en çok bu kadar uzaktadır
-      if (s === 1 && G[i] > 110) (++n > 1 || y === h - 1) && r && (u = r);
+      if (s === 1 && G[i] > 110) (++n > 1 || y === h - 1) && r && ((u = r), (alt = y));
       else n = 0;
-      if (s > 2 && s < 9 && s !== 8 && G[i] > 120 && u && u < 5) R[i] = u;
+      if (!ESYA(i)) continue;
+      if (!KEN[i] && alt > y + 2 && r && (y === h - 1 || !ESYA(i + w))) ((u = r), (alt = y));
+      if (u && u < 5) R[i] = u;
     }
     // eşyanın ortasındaki tanınmamış delik (yastık, örtü) dolar: arkadaki şey oradan sızmaz
     for (let y = h - 1, a = -1; y >= 0; y--) {
@@ -805,17 +831,34 @@ export function ortDerin(g, eski, f, A) {
       }
     }
   }
+  // ince dik şerit (masa ayağı, parlak yerdeki yansıması): dibi güvenilmez, yanlışsa hayvanı ortadan ikiye bölüyor gibi görünür. Kendisi de iki sıra altı üstü de inceyse örtmez
+  const EN = new Uint8Array(w * h),
+    ince = max(2, Math.round(w * 0.06));
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; ) {
+      let b = x;
+      while (b < w && R[y * w + b]) b++;
+      if (b > x) EN.fill(x === 0 || b === w ? 255 : min(255, b - x), y * w + x, y * w + b);
+      x = max(b, x + 1);
+    }
+  const serit = (x, y) => [-2, 0, 2].every((k) => y + k < 0 || y + k >= h || EN[(y + k) * w + x] <= ince);
   for (let y = 0; y < h; y++)
     for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
       let r = R[i];
-      if (!r) continue;
+      if (!r || serit(x, y)) continue;
       const s = S[i],
         d = I[i];
       // sandalye ve masa ayaklıdır: altından görünen zemin arkadadır, en yakın ayağın dibi geçerlidir
       if (s === 5 || s === 6)
         for (const a of [-1, 1])
           for (let k = 1; k < 8 && x + a * k >= 0 && x + a * k < w && S[i + a * k] === s; k++) if (R[i + a * k]) r = Math.min(r, R[i + a * k]);
+      UZ[i] = r;
+      if (hv && r < hv.u) {
+        const bak = (e) => hv.yer(g.goz.x + (d.x * (r + e)) / Math.hypot(d.x, d.z), g.goz.z + (d.z * (r + e)) / Math.hypot(d.x, d.z));
+        if (bak(0.15) === 0) continue;
+        BIL[i] = bak(0.15) === 1 || bak(0.3) === 1;
+      }
       // bir önceki bakış aynı yerde eşya görmediyse örtmez: tek karelik leke hayvanı silmesin
       if (eski && !DOLU[i]) {
         const q = eski.ekran(d.x, d.y, d.z);
@@ -826,6 +869,16 @@ export function ortDerin(g, eski, f, A) {
       }
       A[i] = Math.min(65000, (1000 * (r * 1.05 + 0.12) * (d.x * f.x + d.y * f.y + d.z * f.z)) / Math.hypot(d.x, d.z));
     }
+  // öndeki eşya hayvanın üstünden yere kadar iner: arası çoğunca açıksa ve harita da bilmiyorsa havada duran lekedir
+  if (hv)
+    for (let x = 0; x < w; x++)
+      for (let y = min(h - 1, AYAK[x]), n = 0, t = 0; y >= 0; y--) {
+        const i = y * w + x;
+        t++;
+        if (!A[i] || UZ[i] >= hv.u) continue;
+        n++;
+        if ((hv.ust || (t > 4 && n < t * 0.55)) && !BIL[i]) A[i] = 0;
+      }
   return A;
 }
 // birim kareyi (ekran, 0..1) verilen dört köşeye (sol üst, sağ üst, sağ alt, sol alt) götüren dönüşüm; M: Matrix4, z satırı boş

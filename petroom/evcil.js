@@ -512,7 +512,8 @@ export class Evcil extends Canli {
       if (b !== 0.5) return b === 0;
       return [0.08, -0.08].reduce((n, d) => n + (H.bak(x + d, z) === 0) + (H.bak(x, z + d) === 0), 0) > 2;
     };
-    if (!gor(x, z) || this.cevre.yerGor?.(x, z, e.r) === false || this.cevre.onAcik?.(this.ev.x, this.ev.z, x, z, e.r) === false) return false;
+    const gz = this.cevre.yerGor?.(x, z, e.r);
+    if (!gor(x, z) || gz === false || this.cevre.onAcik?.(this.ev.x, this.ev.z, x, z, e.r) === false) return false;
     let n = 0,
       t = 0;
     for (const [k, m] of [
@@ -526,6 +527,9 @@ export class Evcil extends Canli {
       u = hypot(x - g.x, z - g.z),
       y = g.y - this.ev.y;
     if (u < 0.5) return false;
+    // göz orayı şu an açıkça zemin görüyorsa önü kapalı değildir: haritadaki boşluksuz sandalye, arkasında görünen yeri de kapatıyordu, kap çıkamıyordu
+    // hayvanın yanaşacağı pay da görünmeli: yoksa kap sandalyenin tam kenarına konuyor, yerken yarısı arkada kalıyordu
+    if (gz === true && this.cevre.yerGor(x, z, e.r + this.en * 0.3) === true) return true;
     for (let i = u - e.r - 0.05; i > 0.35; i -= 0.08)
       if (H.bak(g.x + ((x - g.x) * i) / u, g.z + ((z - g.z) * i) / u, max(0, y * (1 - i / u))) === 1) return false;
     return true;
@@ -588,6 +592,7 @@ export class Evcil extends Canli {
       const duvar = !(e.elle && H?.sabit),
         ic = hemen || !this.kul ? 0 : -0.02;
       if (this.gozDenet(ad, e)) continue;
+      if (!hemen && this.pesinden(ad, e)) continue;
       if (this.yerUygun(ad, e.p.x, e.p.z, duvar, ic) && (e.gordu || !duvar || (this.gorulen(e, e.p.x, e.p.z) && !this.onde(ad, e.p.x, e.p.z) && !this.cizgide(e, e.p.x, e.p.z, this.ev.x, this.ev.z)))) {
         e.gordu = 1;
         e.kotu = 0;
@@ -633,6 +638,27 @@ export class Evcil extends Canli {
         if (!e.elle && hypot(q[0] - e.p.x, q[1] - e.p.z) > 0.25) e.sekT = 1;
       }
     }
+  }
+  // hayvan başka yana geçti, mama ve su ekranın dışında kaldı: kimse görmeden hayvanın yanındaki görülen yere gelir (kişinin koyduğu yerinde kalır)
+  pesinden(ad, e) {
+    const K = this.cevre.kadraj;
+    if (!K || (ad !== "kap" && ad !== "su") || e.elle || e.git || !e.gordu || this.kul === e || this.haric === ad || !this.sade() || K(e.p.x, e.p.z, e.r * 2) !== false || K(this.pos.x, this.pos.z, this.en * 0.4) !== true) {
+      e.disT = 0;
+      return false;
+    }
+    if (!(e.disT ||= this.t) || this.t - e.disT < 2.2) return false;
+    e.disT = this.t;
+    const g = 0.04 + this.gen * 0.45;
+    this.ekranda = 1;
+    const p = this.dunya(this.duzen(ad)),
+      q = this.yerAra2(ad, p.x, p.z, true, g, true) || this.yerAra2(ad, p.x, p.z, true, 0.03, true);
+    this.ekranda = 0;
+    if (!q) return false;
+    e.p.x = e.kok.position.x = q[0];
+    e.p.z = e.kok.position.z = q[1];
+    e.b0 = 0;
+    e.kok.scale.setScalar(0.01);
+    return true;
   }
   // göz her bakışında eşyanın yerini yeniden sınar: iki kez üst üste mobilyada çıkan eşya kalkar, görülen boş zeminde yeniden belirir
   gozDenet(ad, e) {
@@ -880,6 +906,7 @@ export class Evcil extends Canli {
           (e.ust ? cos(d - g) ** 2 * 2.6 : 0) + // ağaca yandan yanaşır: yaprakların önünde sırtı dönük durmaz
           (this.cevre.harita?.() && this.cevre.yerGor && this.cevre.yerGor(x, z, 0.05) !== true ? 0.7 : 0) + // çocuğun ekranında kalan yandan yanaşır
           (this.cevre.kadraj?.(x, z, this.en * 0.5) === false ? 1.4 : 0) +
+          (1 - (this.cevre.govdeGor?.(x, z, d, this.en, this.gen) ?? 1)) * 1.2 + // öndeki eşyanın arkasında kalmayan yandan
           (this.cevre.onAcik?.(this.ev.x, this.ev.z, x, z, this.gen * 0.4) === false ? 4 : 0) + // öndeki koltuğun üstünden değil
           max(0, hypot(x - this.ev.x, z - this.ev.z) - this.menzil()) * 2;
       if (!iyi || c < iyi.c) iyi = { c, d, x, z };
@@ -1906,6 +1933,9 @@ export class Evcil extends Canli {
     let d = b + (s * PI) / 2;
     const q = yield* this.cevre.yokla(this, [d, d + PI, b + PI], min(1.3, 0.5 + this.H * 1.4));
     this.gor = 0;
+    // yürüyüşü koltuğun arkasında başlamaz: oradan başı kesik çıkar; gerekirse olduğu yerde belirir
+    const G = this.cevre.govdeGor;
+    while (G && q.bos > 0.05 && [1, 0.6].some((k) => (G(this.ev.x + sin(q.yon) * q.bos * k, this.ev.z + cos(q.yon) * q.bos * k, q.yon, this.en, this.gen) ?? 1) < 0.7)) q.bos = q.bos > 0.2 ? q.bos - 0.15 : 0;
     this.pos.set(this.ev.x + sin(q.yon) * q.bos, this.ev.y, this.ev.z + cos(q.yon) * q.bos);
     this.yon = q.yon + PI;
     this.yerles();
@@ -2108,7 +2138,7 @@ export class Evcil extends Canli {
       X = this.ev.x + sin(a) * r;
       Z = this.ev.z + cos(a) * r;
       // ilk denemelerde ekranda görünen zemini seçer: hayvan gözden kaybolmaz
-      const g = this.cevre.yerGor?.(X, Z, 0.1);
+      const g = this.cevre.yerGor?.(X, Z, i < 12 ? max(0.1, this.en * 0.35) : 0.1);
       const cz = i < 14 && Object.values(this.esyalar).some((e) => this.cizgide(e, e.p.x, e.p.z, X, Z, this.gen * 0.6)); // ağacın önünde durmaz
       if (!cz && (!H || (H.bak(X, Z) === 0 && g !== false && (g || i > 18 || !this.cevre.yerGor) && this.cevre.kadraj?.(X, Z, this.en * (i < 12 ? 0.9 : 0.5), i < 8 ? this.S : 0) !== false))) break;
       if (i === 23) {
